@@ -14,7 +14,7 @@ export function isNestleSpringville(location?: string | null): boolean {
   if (!location) return false;
   const clean = location.trim().toLowerCase();
   if (clean.includes("shop")) return false;
-  return clean.includes("nestle");
+  return clean.includes("nestle") && clean.includes("springville");
 }
 
 export const MONTHLY_TAPE_COLORS: Record<number, string> = {

@@ -6,6 +6,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { createClient } from "@/utils/supabase/client";
 import { motion, AnimatePresence, Variants } from "framer-motion";
+import { isNestleSpringville } from "@/lib/data/toolCatalog";
 import UnreadRecognitionModal from "./dashboard/_components/UnreadRecognitionModal";
 
 const SUPER_ADMIN_EMAIL = "atwoodparkerimc@gmail.com";
@@ -112,7 +113,6 @@ const SUBCONTRACTOR_NAV_ITEMS: NavItem[] = [
   },
 ];
 
-// Hardware-accelerated drawer variants with synchronized timeline
 const drawerContainerVariants: Variants = {
   hidden: { 
     x: "-100%",
@@ -167,6 +167,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [isMobileOpen, setIsMobileOpen] = useState<boolean>(false);
   const [isManager, setIsManager] = useState<boolean>(false);
   const [isForeman, setIsForeman] = useState<boolean>(false);
+  const [hasDocumentsAccess, setHasDocumentsAccess] = useState<boolean>(false);
   const [notification, setNotification] = useState<NotificationRecord | null>(null); 
   
   const [showMobileHeader, setShowMobileHeader] = useState<boolean>(true);
@@ -174,7 +175,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
   const isSubcontractor = pathname?.startsWith("/subcontractor");
-  const navItems = isSubcontractor ? SUBCONTRACTOR_NAV_ITEMS : EMPLOYEE_NAV_ITEMS;
+  const baseNavItems = isSubcontractor ? SUBCONTRACTOR_NAV_ITEMS : EMPLOYEE_NAV_ITEMS;
+  const navItems = hasDocumentsAccess
+    ? baseNavItems
+    : baseNavItems.filter((item) => item.path !== "/documents");
 
   useEffect(() => {
     let ticking = false;
@@ -215,7 +219,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         const { data: profile, error: profileError } = await supabase
           .from('profiles')
-          .select('role')
+          .select('role, location')
           .eq('id', user.id)
           .maybeSingle();
 
@@ -224,6 +228,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         }
 
         const role = profile?.role?.toLowerCase();
+
+        if (isMounted) {
+          setHasDocumentsAccess(isNestleSpringville(profile?.location));
+        }
 
         if (role === 'subcontractor' && !pathname?.startsWith("/subcontractor")) {
           router.replace("/subcontractor");

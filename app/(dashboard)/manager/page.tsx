@@ -1,3 +1,4 @@
+// app/(dashboard)/manager/page.tsx
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
@@ -81,14 +82,6 @@ const itemVariants: Variants = {
   hidden: { opacity: 0, y: 15 }, 
   show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 120, damping: 15 } } 
 };
-
-// Strict 4 Core Recognition Categories
-const REWARD_CATEGORIES = [
-  "Safety Observation", 
-  "Team Assistance", 
-  "PPE Discipline", 
-  "Process Improvement"
-];
 
 // Master Color Palette Assignment Map
 const CATEGORY_COLOR_MAP: Record<string, string> = {
@@ -246,6 +239,34 @@ export default function ManagerDashboard() {
   const [tfComp, setTfComp] = useState<string>('week');
   const [compUser, setCompUser] = useState<string>(''); 
 
+  // Determine if user is locked strictly to Nestle Gaffney
+  const isSuperAdmin = currentUserEmail?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+  const isGaffneyLocked = useMemo(() => {
+    if (isSuperAdmin) return false;
+    const loc = (currentUserProfile?.location || "").trim().toLowerCase();
+    return loc.includes("gaffney");
+  }, [isSuperAdmin, currentUserProfile]);
+
+  const lockedGaffneyLocation = useMemo(() => {
+    if (!isGaffneyLocked) return null;
+    const rawLoc = (currentUserProfile?.location || "Nestle Gaffney").trim();
+    const matched = locations.find(l => l.toLowerCase() === rawLoc.toLowerCase());
+    return matched || rawLoc;
+  }, [isGaffneyLocked, currentUserProfile, locations]);
+
+  // Effective location used for every filter, chart, and child component
+  const effectiveSelectedLocation = isGaffneyLocked && lockedGaffneyLocation
+    ? lockedGaffneyLocation
+    : selectedLocation;
+
+  // Locations list exposed to dropdowns & child modals
+  const visibleLocations = useMemo(() => {
+    if (isGaffneyLocked && lockedGaffneyLocation) {
+      return [lockedGaffneyLocation];
+    }
+    return locations;
+  }, [isGaffneyLocked, lockedGaffneyLocation, locations]);
+
   useEffect(() => {
     async function initDashboard() {
       try {
@@ -259,10 +280,16 @@ export default function ManagerDashboard() {
         setCurrentUserProfile(profile);
 
         const role = profile?.role?.toLowerCase() || 'employee';
-        const isSuperAdmin = user.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+        const superAdminCheck = user.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+
+        // Lock Gaffney users immediately to their assigned location
+        const userLoc = (profile?.location || "").trim();
+        if (!superAdminCheck && userLoc.toLowerCase().includes("gaffney")) {
+          setSelectedLocation(userLoc);
+        }
 
         // Allow Managers, Admins, Superadmins, and Foremen
-        const hasPortalAccess = isSuperAdmin || role === 'manager' || role === 'admin' || role === 'superadmin' || role === 'foreman';
+        const hasPortalAccess = superAdminCheck || role === 'manager' || role === 'admin' || role === 'superadmin' || role === 'foreman';
         if (!hasPortalAccess) { 
           router.push("/dashboard"); 
           return; 
@@ -288,15 +315,15 @@ export default function ManagerDashboard() {
     initDashboard();
   }, [supabase, router]);
 
-  const fetchMasterData = async (currentUserId: string) => {
+  const fetchMasterData = async (activeUserId: string) => {
     const masterData = await getManagerMasterData(supabase);
 
     setAllUsers(masterData.allUsers);
     setEmployees(masterData.activeTeam);
     
     if (masterData.activeTeam.length > 0 && !compUser) {
-      const userExists = masterData.activeTeam.some(u => u.id === currentUserId);
-      setCompUser(userExists ? currentUserId : masterData.activeTeam[0].id);
+      const userExists = masterData.activeTeam.some(u => u.id === activeUserId);
+      setCompUser(userExists ? activeUserId : masterData.activeTeam[0].id);
     }
 
     setRawAwards(masterData.awards);
@@ -336,9 +363,10 @@ export default function ManagerDashboard() {
 
   // --- LOCATION FILTERED TELEMETRY STREAMS ---
   const locationFilteredUsers = useMemo(() => {
-    if (selectedLocation === "ALL") return allUsers;
-    return allUsers.filter(u => u.location === selectedLocation);
-  }, [allUsers, selectedLocation]);
+    if (effectiveSelectedLocation === "ALL") return allUsers;
+    const targetLower = effectiveSelectedLocation.toLowerCase();
+    return allUsers.filter(u => (u.location || "").trim().toLowerCase() === targetLower);
+  }, [allUsers, effectiveSelectedLocation]);
 
   // Internal team members eligible for awards/points (strictly excludes subcontractors and inactive staff)
   const awardEligibleEmployees = useMemo(() => {
@@ -350,14 +378,29 @@ export default function ManagerDashboard() {
   }, [locationFilteredUsers]);
 
   const locationFilteredAwards = useMemo(() => {
-    if (selectedLocation === "ALL") return rawAwards;
+    if (effectiveSelectedLocation === "ALL") return rawAwards;
     return rawAwards.filter(a => locationUserIds.has(a.receiver_id) || locationUserIds.has(a.sender_id));
-  }, [rawAwards, locationUserIds, selectedLocation]);
+  }, [rawAwards, locationUserIds, effectiveSelectedLocation]);
 
   const locationFilteredSafeActs = useMemo(() => {
-    if (selectedLocation === "ALL") return rawSafeActs;
+    if (effectiveSelectedLocation === "ALL") return rawSafeActs;
     return rawSafeActs.filter(a => locationUserIds.has(a.reporter_id) || (a.recipient_id && locationUserIds.has(a.recipient_id)));
-  }, [rawSafeActs, locationUserIds, selectedLocation]);
+  }, [rawSafeActs, locationUserIds, effectiveSelectedLocation]);
+
+  const locationFilteredMeetings = useMemo(() => {
+    if (effectiveSelectedLocation === "ALL") return rawMeetings;
+    return rawMeetings.filter(m => m && locationUserIds.has(m.manager_id));
+  }, [rawMeetings, locationUserIds, effectiveSelectedLocation]);
+
+  const locationFilteredBriefingCompletions = useMemo(() => {
+    if (effectiveSelectedLocation === "ALL") return briefingCompletions;
+    const targetLower = effectiveSelectedLocation.toLowerCase();
+    return briefingCompletions.filter(
+      c =>
+        locationUserIds.has(c.user_id) ||
+        (c.location && c.location.trim().toLowerCase() === targetLower)
+    );
+  }, [briefingCompletions, locationUserIds, effectiveSelectedLocation]);
 
   // Update default selected compliance user if current one is filtered out
   useEffect(() => {
@@ -381,7 +424,7 @@ export default function ManagerDashboard() {
       tfVelocity, 
       'created_at'
     );
-    const filteredMeetings = filterByTime(rawMeetings, tfVelocity, 'meeting_date');
+    const filteredMeetings = filterByTime(locationFilteredMeetings, tfVelocity, 'meeting_date');
 
     filteredBriefings.forEach(b => {
       populateBucket(buckets, b.created_at, tfVelocity, 'briefings', 1);
@@ -424,7 +467,7 @@ export default function ManagerDashboard() {
     });
 
     return buckets;
-  }, [locationFilteredAwards, locationFilteredSafeActs, rawMeetings, tfVelocity]);
+  }, [locationFilteredAwards, locationFilteredSafeActs, locationFilteredMeetings, tfVelocity]);
 
   const categoryData = useMemo(() => {
     const filtered = filterByTime(locationFilteredAwards, tfCategory, 'created_at').filter(a => {
@@ -472,7 +515,7 @@ export default function ManagerDashboard() {
       tfRhythm, 
       'created_at'
     );
-    const filteredMeetings = filterByTime(rawMeetings, tfRhythm, 'meeting_date');
+    const filteredMeetings = filterByTime(locationFilteredMeetings, tfRhythm, 'meeting_date');
 
     const buckets = getBuckets(tfRhythm);
     
@@ -491,10 +534,10 @@ export default function ManagerDashboard() {
     });
     
     return buckets;
-  }, [locationFilteredSafeActs, locationFilteredAwards, rawMeetings, tfRhythm]);
+  }, [locationFilteredSafeActs, locationFilteredAwards, locationFilteredMeetings, tfRhythm]);
 
   const topGeneralContributors = useMemo(() => {
-    const timeFiltered = filterByTime(rawAwards, tfTop, 'created_at');
+    const timeFiltered = filterByTime(locationFilteredAwards, tfTop, 'created_at');
     const map: Record<string, { name: string; points: number }> = {};
 
     awardEligibleEmployees.forEach(u => {
@@ -509,7 +552,7 @@ export default function ManagerDashboard() {
     });
 
     return Object.values(map).sort((a, b) => b.points - a.points).slice(0, 5);
-  }, [rawAwards, awardEligibleEmployees, tfTop]);
+  }, [locationFilteredAwards, awardEligibleEmployees, tfTop]);
 
   const topSafeActReceivedContributors = useMemo(() => {
     const filteredActs = filterByTime(locationFilteredSafeActs, tfTop, 'created_at');
@@ -560,24 +603,24 @@ export default function ManagerDashboard() {
   const complianceData = useMemo(() => {
     if (!compUser) return [];
     
-    const filteredActs = Array.isArray(rawSafeActs) 
+    const filteredActs = Array.isArray(locationFilteredSafeActs) 
       ? filterByTime(
-          rawSafeActs.filter(a => a && (a.reporter_id === compUser || a.recipient_id === compUser)), 
+          locationFilteredSafeActs.filter(a => a && (a.reporter_id === compUser || a.recipient_id === compUser)), 
           tfComp, 
           'created_at'
         )
       : [];
       
-    const filteredBriefings = Array.isArray(rawAwards)
+    const filteredBriefings = Array.isArray(locationFilteredAwards)
       ? filterByTime(
-          rawAwards.filter(a => a && a.receiver_id === compUser && String(a.reason || '').toUpperCase().includes('DAILY SAFETY BRIEFING')), 
+          locationFilteredAwards.filter(a => a && a.receiver_id === compUser && String(a.reason || '').toUpperCase().includes('DAILY SAFETY BRIEFING')), 
           tfComp, 
           'created_at'
         )
       : [];
 
-    const filteredMeetings = Array.isArray(rawMeetings)
-      ? filterByTime(rawMeetings.filter(m => m && m.manager_id === compUser), tfComp, 'meeting_date')
+    const filteredMeetings = Array.isArray(locationFilteredMeetings)
+      ? filterByTime(locationFilteredMeetings.filter(m => m && m.manager_id === compUser), tfComp, 'meeting_date')
       : [];
     
     const buckets = getBuckets(tfComp);
@@ -595,7 +638,7 @@ export default function ManagerDashboard() {
     });
     
     return buckets;
-  }, [rawSafeActs, rawAwards, rawMeetings, compUser, tfComp]);
+  }, [locationFilteredSafeActs, locationFilteredAwards, locationFilteredMeetings, compUser, tfComp]);
 
   const globalStats = useMemo(() => {
     const now = new Date();
@@ -616,27 +659,41 @@ export default function ManagerDashboard() {
     };
   }, [locationFilteredAwards, locationFilteredSafeActs, awardEligibleEmployees, requisitionCount]);
 
-  // --- DYNAMIC TABS ACCORDING TO ROLE ---
+  // --- DYNAMIC TABS ACCORDING TO ROLE & LOCATION ---
   const isForeman = userRole === 'foreman';
 
   const visibleTabs = useMemo(() => {
-    const allTabs = [
+    let allTabs = [
       { id: 'safety', label: 'Safety & Hazards' }, 
       { id: 'jha', label: 'Daily JHA' },
       { id: 'users', label: 'Manage Users' }, 
       { id: 'telemetry', label: 'Insights' }, 
-      { id: 'audit_forms', label: 'Audit Forms' }, // Renamed from "Tool Audits"
+      { id: 'audit_forms', label: 'Audit Forms' },
       { id: 'inventory', label: 'Prize Inventory' }, 
       { id: 'fulfillment', label: 'Order Fulfillment' },
       { id: 'audit', label: 'Daily Roll Call' }
     ];
 
-    // Foremen access: Daily JHA, Manage Users, Insights, and Audit Forms
+    // Remove Audit Forms specifically for Nestle Gaffney
+    if (isGaffneyLocked) {
+      allTabs = allTabs.filter(t => t.id !== 'audit_forms');
+    }
+
+    // Foremen access: Daily JHA, Manage Users, Insights (and Audit Forms for non-Gaffney)
     if (isForeman) {
-      return allTabs.filter(t => t.id === 'jha' || t.id === 'users' || t.id === 'telemetry' || t.id === 'audit_forms');
+      return allTabs.filter(
+        t => t.id === 'jha' || t.id === 'users' || t.id === 'telemetry' || t.id === 'audit_forms'
+      );
     }
     return allTabs;
-  }, [isForeman]);
+  }, [isForeman, isGaffneyLocked]);
+
+  // Guard against activeTab remaining on audit_forms if Gaffney lock resolves after initial render
+  useEffect(() => {
+    if (isGaffneyLocked && activeTab === 'audit_forms') {
+      setActiveTab(isForeman ? 'jha' : 'safety');
+    }
+  }, [isGaffneyLocked, activeTab, isForeman]);
 
   const currentUserName = useMemo(() => {
     if (currentUserProfile) {
@@ -672,7 +729,7 @@ export default function ManagerDashboard() {
                 {isForeman ? "Operations Portal" : "Admin Portal"}
               </h1>
               
-              {currentUserEmail?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase() && (
+              {isSuperAdmin && (
                 <div className="flex flex-col sm:flex-row gap-2">
                   <button
                     type="button"
@@ -692,19 +749,28 @@ export default function ManagerDashboard() {
               )}
             </div>
             
-            {/* GLOBAL LOCATION SELECTOR */}
+            {/* GLOBAL LOCATION SELECTOR (LOCKED FOR GAFFNEY, FULL ACCESS FOR SPRINGVILLE) */}
             <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 border p-2 sm:p-2.5 rounded-sm shadow-md w-full md:w-auto bg-[var(--color-brand-card)] border-[var(--color-brand-border)]">
-              <span className="text-[10px] sm:text-xs font-bold text-slate-300 uppercase tracking-widest pl-1 sm:pl-2">ACTIVE LOCATION:</span>
-              <select 
-                value={selectedLocation}
-                onChange={(e) => setSelectedLocation(e.target.value)}
-                className="text-[16px] sm:text-xs font-bold uppercase text-slate-200 p-2.5 outline-none cursor-pointer w-full sm:w-auto rounded-sm border bg-[var(--color-brand-bg)] border-[var(--color-brand-border)] focus:border-[var(--color-brand-blue)] transition-colors min-h-[44px]"
-              >
-                <option value="ALL" className="bg-[var(--color-brand-card)]">-- ALL LOCATIONS (COMPANY-WIDE) --</option>
-                {locations.map(loc => (
-                  <option key={loc} value={loc} className="bg-[var(--color-brand-card)]">{loc}</option>
-                ))}
-              </select>
+              <span className="text-[10px] sm:text-xs font-bold text-slate-300 uppercase tracking-widest pl-1 sm:pl-2">
+                {isGaffneyLocked ? "SITE SCOPE:" : "ACTIVE LOCATION:"}
+              </span>
+              {isGaffneyLocked ? (
+                <div className="px-3 py-2 text-xs font-black uppercase text-amber-300 bg-[var(--color-brand-bg)] border border-amber-500/40 rounded-sm flex items-center gap-2 min-h-[44px]">
+                  <span>🔒</span>
+                  <span>{effectiveSelectedLocation}</span>
+                </div>
+              ) : (
+                <select 
+                  value={effectiveSelectedLocation}
+                  onChange={(e) => setSelectedLocation(e.target.value)}
+                  className="text-[16px] sm:text-xs font-bold uppercase text-slate-200 p-2.5 outline-none cursor-pointer w-full sm:w-auto rounded-sm border bg-[var(--color-brand-bg)] border-[var(--color-brand-border)] focus:border-[var(--color-brand-blue)] transition-colors min-h-[44px]"
+                >
+                  <option value="ALL" className="bg-[var(--color-brand-card)]">-- ALL LOCATIONS (COMPANY-WIDE) --</option>
+                  {visibleLocations.map(loc => (
+                    <option key={loc} value={loc} className="bg-[var(--color-brand-card)]">{loc}</option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
           
@@ -737,11 +803,11 @@ export default function ManagerDashboard() {
         {!isForeman && (
           <div className={activeTab === 'safety' ? 'block print:hidden space-y-4 sm:space-y-6' : 'hidden'}>
             <HazardControlPanel 
-              selectedLocation={selectedLocation} 
-              locations={locations}
+              selectedLocation={effectiveSelectedLocation} 
+              locations={visibleLocations}
             />
             <ManagerBriefingSelector 
-              locations={locations} 
+              locations={visibleLocations} 
             />
             <RecognitionForm 
               employees={awardEligibleEmployees} 
@@ -754,9 +820,9 @@ export default function ManagerDashboard() {
             
             <SafetyMeetingComplianceLog 
               briefings={briefingTopics}
-              completions={briefingCompletions}
+              completions={locationFilteredBriefingCompletions}
               allUsers={locationFilteredUsers as unknown as UserProfileSubset[]}
-              activeSite={selectedLocation}
+              activeSite={effectiveSelectedLocation}
               formatEmployeeName={formatEmployeeName}
               itemVariants={itemVariants}
             />
@@ -768,8 +834,8 @@ export default function ManagerDashboard() {
           <DailyJhaManager
             supabase={supabase}
             currentUserId={currentUserId}
-            selectedLocation={selectedLocation}
-            locations={locations}
+            selectedLocation={effectiveSelectedLocation}
+            locations={visibleLocations}
           />
         </div>
 
@@ -785,8 +851,8 @@ export default function ManagerDashboard() {
           <div className="order-1 md:order-2">
             <CrewLocationManager
               supabase={supabase}
-              allUsers={allUsers}
-              locations={locations}
+              allUsers={isGaffneyLocked ? locationFilteredUsers : allUsers}
+              locations={visibleLocations}
               onLocationUpdated={async () => {
                 const { data: { user } } = await supabase.auth.getUser();
                 if (user) await fetchMasterData(user.id);
@@ -860,14 +926,16 @@ export default function ManagerDashboard() {
           </div>
         )}
 
-        {/* TAB: AUDIT FORMS (Monthly Risk Prediction Audits & Tool Ledgers) */}
-        <div className={activeTab === 'audit_forms' ? 'block print:hidden space-y-4 sm:space-y-6' : 'hidden'}>
-          <AuditFormsManager
-            supabase={supabase}
-            currentUserId={currentUserId}
-            currentUserName={currentUserName}
-          />
-        </div>
+        {/* TAB: AUDIT FORMS (Hidden for Nestle Gaffney; active for Springville sites) */}
+        {!isGaffneyLocked && (
+          <div className={activeTab === 'audit_forms' ? 'block print:hidden space-y-4 sm:space-y-6' : 'hidden'}>
+            <AuditFormsManager
+              supabase={supabase}
+              currentUserId={currentUserId}
+              currentUserName={currentUserName}
+            />
+          </div>
+        )}
 
         {/* TAB 4: INVENTORY LOGISTICS HUB (Managers only) */}
         {!isForeman && (
@@ -903,7 +971,7 @@ export default function ManagerDashboard() {
         {/* PROVISION EMPLOYEE MODAL */}
         <AddEmployeeModal
           isOpen={isAddEmployeeOpen}
-          locations={locations}
+          locations={visibleLocations}
           onClose={() => setIsAddEmployeeOpen(false)}
           onSuccess={async () => {
             const { data: { user } } = await supabase.auth.getUser();
@@ -914,7 +982,7 @@ export default function ManagerDashboard() {
         {/* PROVISION SUBCONTRACTOR MODAL */}
         <AddSubcontractorModal
           isOpen={isAddSubcontractorOpen}
-          locations={locations}
+          locations={visibleLocations}
           onClose={() => setIsAddSubcontractorOpen(false)}
           onSuccess={async () => {
             const { data: { user } } = await supabase.auth.getUser();

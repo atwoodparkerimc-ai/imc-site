@@ -43,7 +43,7 @@ export default function SafetyMeetingPage() {
   // User Profile
   const [currentUserProfile, setCurrentUserProfile] = useState<UserProfile | null>(null);
 
-  // Strict check: only true if location contains "nestle"
+  // Strict check: only true for Nestle Springville
   const isSpringvilleSite = isNestleSpringville(currentUserProfile?.location);
 
   // Step 1: Briefing States
@@ -51,13 +51,13 @@ export default function SafetyMeetingPage() {
   const [showBriefingModal, setShowBriefingModal] = useState<boolean>(false);
   const [hasCompletedBriefing, setHasCompletedBriefing] = useState<boolean>(false);
 
-  // Step 2: Multi-JHA States (Nestlé Only)
+  // Step 2: Multi-JHA States (Nestlé Springville Only)
   const [activeJhas, setActiveJhas] = useState<DailyJhaRecord[]>([]);
   const [selectedJhaIds, setSelectedJhaIds] = useState<string[]>([]);
   const [inspectedJha, setInspectedJha] = useState<DailyJhaRecord | null>(null);
   const [hasSignedJhas, setHasSignedJhas] = useState<boolean>(false);
 
-  // Step 3: Tool Check States (Nestlé Only)
+  // Step 3: Tool Check States (Nestlé Springville Only)
   const [userToolbox, setUserToolbox] = useState<EmployeeToolboxItem[]>([]);
   const [inspectedToolsSummary, setInspectedToolsSummary] = useState<string[]>([]);
   const [verifiedTapeColor, setVerifiedTapeColor] = useState<string>("");
@@ -66,8 +66,8 @@ export default function SafetyMeetingPage() {
   // Step 4: Final Attestations
   const [ppeDefectsChecked, setPpeDefectsChecked] = useState<boolean>(false);
   const [fitForWorkChecked, setFitForWorkChecked] = useState<boolean>(false);
-  const [paperworkCertified, setPaperworkCertified] = useState<boolean>(false); // Nestlé only
-  const [riskPredictionChecked, setRiskPredictionChecked] = useState<boolean>(false); // Non-Nestlé (Shop)
+  const [paperworkCertified, setPaperworkCertified] = useState<boolean>(false); // Nestlé Springville only
+  const [riskPredictionChecked, setRiskPredictionChecked] = useState<boolean>(false); // Non-Nestlé Springville (Shop & Gaffney)
 
   useEffect(() => {
     setMounted(true);
@@ -111,28 +111,30 @@ export default function SafetyMeetingPage() {
           }
         }
 
-        // Fetch employee digital toolbox
-        const toolboxItems = await getEmployeeToolbox(supabase, user.id);
-        setUserToolbox(toolboxItems);
+        if (isNestle) {
+          // Fetch employee digital toolbox
+          const toolboxItems = await getEmployeeToolbox(supabase, user.id);
+          setUserToolbox(toolboxItems);
 
-        // Fetch existing inspection for today (if previously submitted)
-        try {
-          const { data: existingToolCheck } = await supabase
-            .from("daily_tool_inspections")
-            .select("tools_inspected, tape_color_verified")
-            .eq("user_id", user.id)
-            .eq("inspection_date", todayDate)
-            .order("signed_at", { ascending: false })
-            .limit(1)
-            .maybeSingle();
+          // Fetch existing inspection for today (if previously submitted)
+          try {
+            const { data: existingToolCheck } = await supabase
+              .from("daily_tool_inspections")
+              .select("tools_inspected, tape_color_verified")
+              .eq("user_id", user.id)
+              .eq("inspection_date", todayDate)
+              .order("signed_at", { ascending: false })
+              .limit(1)
+              .maybeSingle();
 
-          if (existingToolCheck) {
-            setInspectedToolsSummary(existingToolCheck.tools_inspected || []);
-            setVerifiedTapeColor(existingToolCheck.tape_color_verified || "");
-            setHasCompletedToolCheck(true);
+            if (existingToolCheck) {
+              setInspectedToolsSummary(existingToolCheck.tools_inspected || []);
+              setVerifiedTapeColor(existingToolCheck.tape_color_verified || "");
+              setHasCompletedToolCheck(true);
+            }
+          } catch (e) {
+            // Non-blocking fallback
           }
-        } catch (e) {
-          // Non-blocking fallback
         }
 
         if (userProfile?.last_safety_check === todayDate) {
@@ -168,7 +170,7 @@ export default function SafetyMeetingPage() {
     }
   };
 
-  // Step 2 Multi-JHA Selection Handlers (Nestlé only)
+  // Step 2 Multi-JHA Selection Handlers (Nestlé Springville only)
   const toggleJhaSelection = (id: string) => {
     setSelectedJhaIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
@@ -465,7 +467,7 @@ export default function SafetyMeetingPage() {
         )}
 
         {/* =========================================================================
-            STAGE 2: MULTI-JHA SELECTION (NESTLÉ ONLY)
+            STAGE 2: MULTI-JHA SELECTION (NESTLÉ SPRINGVILLE ONLY)
         ========================================================================= */}
         {isSpringvilleSite && currentStep === "JHA" && !hasCompletedToday && (
           <motion.div
@@ -587,9 +589,9 @@ export default function SafetyMeetingPage() {
         )}
 
         {/* =========================================================================
-            STAGE 3: TOOL CHECK (ACCESSIBLE TO ANYONE, AT ANY TIME)
+            STAGE 3: TOOL CHECK (NESTLÉ SPRINGVILLE ONLY)
         ========================================================================= */}
-        {currentStep === "TOOL_CHECK" && (
+        {isSpringvilleSite && currentStep === "TOOL_CHECK" && (
           <DailyToolCheckModule
             supabase={supabase}
             userId={currentUserProfile?.id || ""}
@@ -601,10 +603,8 @@ export default function SafetyMeetingPage() {
             onBack={() => {
               if (hasCompletedToday) {
                 setCurrentStep("CHECKLIST");
-              } else if (isSpringvilleSite) {
-                setCurrentStep("JHA");
               } else {
-                setCurrentStep("BRIEFING");
+                setCurrentStep("JHA");
               }
             }}
           />
@@ -633,26 +633,28 @@ export default function SafetyMeetingPage() {
               </span>
             </div>
 
-            {/* UNLOCKED TOOL CHECK ACCESS (WORKS FOR ANY WORKER, ANY LOCATION, ANY TIME) */}
-            <div className="p-4 rounded-sm border border-[var(--color-brand-blue,#0088ff)] bg-[var(--color-brand-blue,#0088ff)]/10 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-              <div>
-                <span className="text-xs font-black uppercase text-white block">
-                  🔧 Daily Equipment &amp; Tool Inspection Ledger
-                </span>
-                <p className="text-[11px] text-slate-300 font-sans mt-0.5">
-                  {inspectedToolsSummary.length > 0 
-                    ? `${inspectedToolsSummary.length} tools verified for this shift. Click to add more tools or update your signoff.`
-                    : "Need to sign off tools for this location? Click here to verify tools at any point during your shift."}
-                </p>
+            {/* UNLOCKED TOOL CHECK ACCESS (NESTLÉ SPRINGVILLE ONLY) */}
+            {isSpringvilleSite && (
+              <div className="p-4 rounded-sm border border-[var(--color-brand-blue,#0088ff)] bg-[var(--color-brand-blue,#0088ff)]/10 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                <div>
+                  <span className="text-xs font-black uppercase text-white block">
+                    🔧 Daily Equipment &amp; Tool Inspection Ledger
+                  </span>
+                  <p className="text-[11px] text-slate-300 font-sans mt-0.5">
+                    {inspectedToolsSummary.length > 0 
+                      ? `${inspectedToolsSummary.length} tools verified for this shift. Click to add more tools or update your signoff.`
+                      : "Need to sign off tools for this location? Click here to verify tools at any point during your shift."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCurrentStep("TOOL_CHECK")}
+                  className="min-h-[40px] px-5 bg-[var(--color-brand-blue,#0088ff)] text-white hover:bg-white hover:text-black font-black uppercase text-xs rounded-sm cursor-pointer whitespace-nowrap transition-all shadow-md active:scale-[0.98]"
+                >
+                  {inspectedToolsSummary.length > 0 ? "Edit / Add Shift Tools ➔" : "Inspect Shift Tools ➔"}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setCurrentStep("TOOL_CHECK")}
-                className="min-h-[40px] px-5 bg-[var(--color-brand-blue,#0088ff)] text-white hover:bg-white hover:text-black font-black uppercase text-xs rounded-sm cursor-pointer whitespace-nowrap transition-all shadow-md active:scale-[0.98]"
-              >
-                {inspectedToolsSummary.length > 0 ? "Edit / Add Shift Tools ➔" : "Inspect Shift Tools ➔"}
-              </button>
-            </div>
+            )}
 
             <div className="space-y-3">
               {/* 1. Daily Meeting Checkbox (All locations) */}
@@ -760,7 +762,7 @@ export default function SafetyMeetingPage() {
                 </>
               )}
 
-              {/* NON-NESTLE PATH (SPRINGVILLE SHOP & OTHERS) */}
+              {/* NON-NESTLE SPRINGVILLE PATH (SPRINGVILLE SHOP & NESTLE GAFFNEY) */}
               {!isSpringvilleSite && (
                 <>
                   <button
@@ -890,7 +892,7 @@ export default function SafetyMeetingPage() {
 
       </div>
 
-      {/* JHA DOCUMENT INSPECTION MODAL (NESTLÉ ONLY) */}
+      {/* JHA DOCUMENT INSPECTION MODAL (NESTLÉ SPRINGVILLE ONLY) */}
       {isSpringvilleSite && mounted && createPortal(
         <AnimatePresence>
           {inspectedJha && (

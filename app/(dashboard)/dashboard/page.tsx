@@ -1,3 +1,4 @@
+// app/(dashboard)/dashboard/page.tsx
 "use client";
 
 import { useEffect, useState, useRef, useMemo, useCallback } from "react";
@@ -21,6 +22,8 @@ import {
   getBriefingById, 
   SafetyBriefing 
 } from "@/lib/data/safetyBriefings";
+
+import { isNestleSpringville } from "@/lib/data/toolCatalog";
 
 import FirstLoginPasswordModal from "./_components/FirstLoginPasswordModal";
 import TermsAcceptanceModal from "./_components/TermsAcceptanceModal";
@@ -350,6 +353,7 @@ export default function DashboardPage() {
   const isSafetyComplete = profile?.last_safety_check === todayDate;
   const isReportingComplete = profile?.last_safe_act_date === todayDate;
   const assignedLocationDisplay = (profile?.location || DEFAULT_LOCATION).toUpperCase();
+  const isSpringvilleSite = isNestleSpringville(profile?.location);
 
   return (
     <motion.div 
@@ -552,8 +556,8 @@ export default function DashboardPage() {
         </Link>
       </motion.div>
 
-      {/* ACTIVE SHIFT PAPERWORK & TOOL STATUS CARD */}
-      {profile && (
+      {/* ACTIVE SHIFT PAPERWORK & TOOL STATUS CARD (NESTLE SPRINGVILLE ONLY) */}
+      {profile && isSpringvilleSite && (
         <motion.div variants={itemVariants}>
           <ActiveShiftPaperworkCard
             supabase={supabase}
