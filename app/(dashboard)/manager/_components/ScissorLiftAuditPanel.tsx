@@ -1,9 +1,15 @@
-// app/(dashboard)/manager/_components/ScissorLiftAuditPanel.tsx
 "use client";
+
+import { getSiteDateStr, getSiteOffsetDateStr } from "@/lib/time/siteTime";
+// app/(dashboard)/manager/_components/ScissorLiftAuditPanel.tsx
+import { evaluatePermitRecord } from "@/lib/db/permitEvaluation";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   ScissorLiftInspectionRecord,
+  SCISSOR_EQUIPMENT_CHECKS,
+  SCISSOR_WORKPLACE_CHECKS,
+  SCISSOR_ELEVATION_AGREEMENTS,
   getScissorLiftInspectionHistory,
   saveScissorLiftInspection,
 } from "@/lib/db/scissorLiftOperations";
@@ -21,7 +27,7 @@ export default function ScissorLiftAuditPanel({
   supabase,
   selectedLocation,
 }: ScissorLiftAuditPanelProps) {
-  const todayStr = useMemo(() => new Date().toLocaleDateString("en-CA"), []);
+  const todayStr = useMemo(() => getSiteDateStr(selectedLocation), [selectedLocation]);
 
   const [records, setRecords] = useState<ScissorLiftInspectionRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -105,13 +111,9 @@ export default function ScissorLiftAuditPanel({
       if (timelineScope === "DAY") {
         query = query.eq("inspection_date", singleDate);
       } else if (timelineScope === "WEEK") {
-        const pastWeek = new Date();
-        pastWeek.setDate(now.getDate() - 7);
-        query = query.gte("inspection_date", pastWeek.toISOString().split("T")[0]);
+        query = query.gte("inspection_date", getSiteOffsetDateStr(-7, selectedLocation));
       } else if (timelineScope === "MONTH") {
-        const pastMonth = new Date();
-        pastMonth.setDate(now.getDate() - 30);
-        query = query.gte("inspection_date", pastMonth.toISOString().split("T")[0]);
+        query = query.gte("inspection_date", getSiteOffsetDateStr(-30, selectedLocation));
       } else if (timelineScope === "CUSTOM") {
         query = query
           .gte("inspection_date", customRangeStart)
@@ -202,9 +204,21 @@ export default function ScissorLiftAuditPanel({
                     <td className="p-3 font-mono text-[11px] text-slate-300 uppercase">{r.model}</td>
                     <td className="p-3 font-mono text-white font-bold">{r.serial_number}</td>
                     <td className="p-3 text-center">
-                      <span className="px-2 py-0.5 text-[9px] font-bold uppercase rounded-xs bg-emerald-500/10 border border-emerald-500/40 text-emerald-300">
-                        ✓ PASSED
-                      </span>
+                      {(() => {
+                        const evalRes = evaluatePermitRecord("scissor_lifts", r);
+                        return evalRes.passed ? (
+                          <span className="px-2 py-0.5 text-[9px] font-bold uppercase rounded-xs bg-emerald-500/10 border border-emerald-500/40 text-emerald-300">
+                            ✓ PASSED
+                          </span>
+                        ) : (
+                          <span
+                            title={evalRes.failedItems.join(" • ")}
+                            className="px-2 py-0.5 text-[9px] font-bold uppercase rounded-xs bg-red-500/15 border border-red-500/50 text-red-300"
+                          >
+                            ⚠️ FAILED ({evalRes.failedItems.length})
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="p-3 text-right">
                       <div className="flex items-center justify-end gap-1.5">
@@ -257,7 +271,7 @@ export default function ScissorLiftAuditPanel({
                     Manager Override &amp; Review
                   </span>
                   <h3 className="text-sm font-black uppercase text-white">
-                    Edit Scissor Lift Check: {editingRecord.operator_name} ({editingRecord.inspection_date})
+                    Edit Scissor Lift Permit: {editingRecord.operator_name || "Operator"} ({editingRecord.inspection_date || ""})
                   </h3>
                 </div>
                 <button
@@ -271,12 +285,12 @@ export default function ScissorLiftAuditPanel({
 
               <form onSubmit={handleSaveManagerEdit} className="flex-1 flex flex-col min-h-0 overflow-hidden text-xs">
                 <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 custom-scrollbar">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 bg-[var(--color-brand-bg)] border border-[var(--color-brand-border)] rounded-sm">
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3 bg-[var(--color-brand-bg)] border border-[var(--color-brand-border)] rounded-sm">
                     <div>
                       <label className="text-[9px] uppercase font-bold text-slate-400 block mb-1">Model</label>
                       <input
                         type="text"
-                        value={editingRecord.model}
+                        value={editingRecord.model || ""}
                         onChange={(e) => setEditingRecord({ ...editingRecord, model: e.target.value })}
                         className="w-full bg-[var(--color-brand-card)] border border-[var(--color-brand-border)] p-1.5 rounded-sm text-white font-bold outline-none"
                       />
@@ -285,19 +299,130 @@ export default function ScissorLiftAuditPanel({
                       <label className="text-[9px] uppercase font-bold text-slate-400 block mb-1">Serial / Unit #</label>
                       <input
                         type="text"
-                        value={editingRecord.serial_number}
+                        value={editingRecord.serial_number || ""}
                         onChange={(e) => setEditingRecord({ ...editingRecord, serial_number: e.target.value })}
                         className="w-full bg-[var(--color-brand-card)] border border-[var(--color-brand-border)] p-1.5 rounded-sm text-white font-bold outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[9px] uppercase font-bold text-slate-400 block mb-1">License Expiration</label>
+                      <input
+                        type="date"
+                        value={editingRecord.license_expiration_date || ""}
+                        onChange={(e) => setEditingRecord({ ...editingRecord, license_expiration_date: e.target.value })}
+                        className="w-full bg-[var(--color-brand-card)] border border-[var(--color-brand-border)] p-1.5 rounded-sm text-white font-mono outline-none"
                       />
                     </div>
                     <div>
                       <label className="text-[9px] uppercase font-bold text-slate-400 block mb-1">Initials</label>
                       <input
                         type="text"
-                        value={editingRecord.operator_initials}
+                        value={editingRecord.operator_initials || ""}
                         onChange={(e) => setEditingRecord({ ...editingRecord, operator_initials: e.target.value.toUpperCase() })}
                         className="w-full bg-[var(--color-brand-card)] border border-[var(--color-brand-border)] p-1.5 rounded-sm text-white font-bold uppercase outline-none"
                       />
+                    </div>
+                  </div>
+
+                  {/* Equipment Checks Override */}
+                  <div className="p-3 bg-[var(--color-brand-bg)] border border-[var(--color-brand-border)] rounded-sm space-y-2">
+                    <span className="text-xs font-bold uppercase text-white block">1. Equipment Checks:</span>
+                    <div className="space-y-1.5">
+                      {SCISSOR_EQUIPMENT_CHECKS.map((item) => {
+                        const val = (editingRecord.equipment_checks || {})[item.id] || "YES";
+                        return (
+                          <div key={item.id} className="flex justify-between items-center gap-2 p-1.5 bg-[var(--color-brand-card)] rounded-xs">
+                            <span className="text-[11px] text-slate-300">{item.label}</span>
+                            <div className="flex gap-1 shrink-0">
+                              {(["YES", "NO", "N/A"] as const).map((choice) => (
+                                <button
+                                  key={choice}
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingRecord({
+                                      ...editingRecord,
+                                      equipment_checks: { ...(editingRecord.equipment_checks || {}), [item.id]: choice as any },
+                                    })
+                                  }
+                                  className={`px-2 py-0.5 text-[9px] font-bold rounded-xs uppercase cursor-pointer ${
+                                    val === choice ? "bg-[var(--color-brand-blue)] text-white" : "bg-slate-800 text-slate-400"
+                                  }`}
+                                >
+                                  {choice}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Workplace Checks Override */}
+                  <div className="p-3 bg-[var(--color-brand-bg)] border border-[var(--color-brand-border)] rounded-sm space-y-2">
+                    <span className="text-xs font-bold uppercase text-white block">2. Workplace Area Checks:</span>
+                    <div className="space-y-1.5">
+                      {SCISSOR_WORKPLACE_CHECKS.map((item) => {
+                        const val = (editingRecord.workplace_checks || {})[item.id] || "YES";
+                        return (
+                          <div key={item.id} className="flex justify-between items-center gap-2 p-1.5 bg-[var(--color-brand-card)] rounded-xs">
+                            <span className="text-[11px] text-slate-300">{item.label}</span>
+                            <div className="flex gap-1 shrink-0">
+                              {(["YES", "NO", "N/A"] as const).map((choice) => (
+                                <button
+                                  key={choice}
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingRecord({
+                                      ...editingRecord,
+                                      workplace_checks: { ...(editingRecord.workplace_checks || {}), [item.id]: choice as any },
+                                    })
+                                  }
+                                  className={`px-2 py-0.5 text-[9px] font-bold rounded-xs uppercase cursor-pointer ${
+                                    val === choice ? "bg-[var(--color-brand-blue)] text-white" : "bg-slate-800 text-slate-400"
+                                  }`}
+                                >
+                                  {choice}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Elevation Agreements Override */}
+                  <div className="p-3 bg-[var(--color-brand-bg)] border border-[var(--color-brand-border)] rounded-sm space-y-2">
+                    <span className="text-xs font-bold uppercase text-white block">3. Prior to Elevation Agreements:</span>
+                    <div className="space-y-1.5">
+                      {SCISSOR_ELEVATION_AGREEMENTS.map((item) => {
+                        const val = (editingRecord.elevation_agreements || {})[item.id] || "YES";
+                        return (
+                          <div key={item.id} className="flex justify-between items-center gap-2 p-1.5 bg-[var(--color-brand-card)] rounded-xs">
+                            <span className="text-[11px] text-slate-300">{item.label}</span>
+                            <div className="flex gap-1 shrink-0">
+                              {(["YES", "NO", "N/A"] as const).map((choice) => (
+                                <button
+                                  key={choice}
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingRecord({
+                                      ...editingRecord,
+                                      elevation_agreements: { ...(editingRecord.elevation_agreements || {}), [item.id]: choice as any },
+                                    })
+                                  }
+                                  className={`px-2 py-0.5 text-[9px] font-bold rounded-xs uppercase cursor-pointer ${
+                                    val === choice ? "bg-[var(--color-brand-blue)] text-white" : "bg-slate-800 text-slate-400"
+                                  }`}
+                                >
+                                  {choice}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 

@@ -1,6 +1,7 @@
-// app/(dashboard)/safety/page.tsx
 "use client";
 
+import { getSiteDateStr } from "@/lib/time/siteTime";
+// app/(dashboard)/safety/page.tsx
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
@@ -93,8 +94,9 @@ export default function SafetyMeetingPage() {
 
         const userProfile = await getEmployeeProfile(supabase, user.id);
         setCurrentUserProfile(userProfile);
-        const todayDate = new Date().toISOString().split("T")[0];
+        const todayDate = getSiteDateStr(userProfile?.location);
 
+        setDailyBriefing(getDailyBriefing(userProfile?.location));
         const isNestle = isNestleSpringville(userProfile?.location);
 
         if (userProfile?.location) {
@@ -259,11 +261,20 @@ export default function SafetyMeetingPage() {
       const userLoc = currentUserProfile?.location?.trim() || "Springville Shop";
 
       if (isSpringvilleSite && selectedJhaIds.length > 0) {
-        await Promise.all(
+        const jhaResults = await Promise.all(
           selectedJhaIds.map((jhaId) =>
             signDailyJha(supabase, jhaId, user.id, empName, userLoc)
           )
         );
+        const failedJha = jhaResults.find((r) => !r.success);
+        if (failedJha) {
+          setTerminalFeedback({
+            message: `JHA Signature Error: ${failedJha.error || "Unable to record JHA sign-off"}`,
+            isError: true,
+          });
+          setIsSubmitting(false);
+          return;
+        }
       }
 
       const activeBriefingId = dailyBriefing?.id || "briefing-001";

@@ -1,3 +1,4 @@
+import { renderDualBrandHeaderRightHtml, DUAL_BRAND_PRINT_CSS } from "@/lib/reports/bridgeBrandPrint";
 // lib/reports/riskPredictionAuditPrint.ts
 import { RiskPredictionAuditRecord } from "@/lib/db/riskPredictionOperations";
 import { isNestleSpringville } from "@/lib/data/toolCatalog";
@@ -18,10 +19,7 @@ export function renderRiskPredictionHtml(r: RiskPredictionAuditRecord): string {
               Environmental Health &amp; Safety Division
             </div>
           </div>
-          <div class="imc-logo">
-            IMC
-            <div class="imc-sub">Safety Compliance</div>
-          </div>
+          ${renderDualBrandHeaderRightHtml()}
         </div>
         <div class="doc-id-title">MONTHLY RISK PREDICTION PAPERWORK QUALITY AUDIT</div>
         <div class="doc-meta">
@@ -265,6 +263,7 @@ export const RISK_PREDICTION_PRINT_CSS = `
     margin: 0;
     color: #0f172a;
   }
+  ${DUAL_BRAND_PRINT_CSS}
   .imc-logo {
     font-size: 20pt;
     font-style: italic;

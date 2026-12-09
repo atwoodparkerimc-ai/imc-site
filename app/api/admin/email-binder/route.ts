@@ -1,3 +1,4 @@
+import { formatSiteDateTime } from "@/lib/time/siteTime";
 // app/api/admin/email-binder/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
@@ -136,7 +137,7 @@ export async function POST(req: NextRequest) {
                       </tr>
                       <tr>
                         <td style="padding: 4px 0; font-weight: 700; color: #64748b; text-transform: uppercase;">Certified Timestamp:</td>
-                        <td align="right" style="padding: 4px 0; font-weight: 700; color: #475569;">${new Date().toLocaleString("en-US", { timeZone: "America/Denver" })}</td>
+                        <td align="right" style="padding: 4px 0; font-weight: 700; color: #475569;">${formatSiteDateTime(new Date())}</td>
                       </tr>
                     </table>
                   </td>

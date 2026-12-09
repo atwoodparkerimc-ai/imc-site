@@ -1,5 +1,6 @@
 "use client";
 
+import { getSiteDateStr } from "@/lib/time/siteTime";
 import { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
@@ -38,8 +39,8 @@ export default function MonthlyRiskPredictionAudit({
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // Form Fields
-  const [auditDate, setAuditDate] = useState<string>(new Date().toISOString().split("T")[0]);
-  const [targetWorkDate, setTargetWorkDate] = useState<string>(new Date().toISOString().split("T")[0]);
+  const [auditDate, setAuditDate] = useState<string>(getSiteDateStr());
+  const [targetWorkDate, setTargetWorkDate] = useState<string>(getSiteDateStr());
   const [auditedLocation, setAuditedLocation] = useState<string>("Nestle Springville");
 
   // Part 1: Sections 1-2
@@ -76,9 +77,9 @@ export default function MonthlyRiskPredictionAudit({
 
   // Signatures
   const [employeeSignature, setEmployeeSignature] = useState<string>("");
-  const [employeeSigDate, setEmployeeSigDate] = useState<string>(new Date().toISOString().split("T")[0]);
+  const [employeeSigDate, setEmployeeSigDate] = useState<string>(getSiteDateStr());
   const [auditorSignature, setAuditorSignature] = useState<string>(currentUserName);
-  const [auditorSigDate, setAuditorSigDate] = useState<string>(new Date().toISOString().split("T")[0]);
+  const [auditorSigDate, setAuditorSigDate] = useState<string>(getSiteDateStr());
 
   const loadRoster = async () => {
     setLoading(true);

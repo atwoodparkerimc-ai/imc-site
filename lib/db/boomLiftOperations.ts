@@ -1,8 +1,10 @@
+import { getSiteDateStr } from "@/lib/time/siteTime";
 // lib/db/boomLiftOperations.ts
 import { SupabaseClient } from "@supabase/supabase-js";
+import { PacketLinkFields, generateNextBridgeRef } from "@/lib/db/packetRefHelper";
 import { getEmployeeCertifications, EvaluatedCert } from "@/lib/db/operations";
 
-export interface BoomLiftInspectionRecord {
+export interface BoomLiftInspectionRecord extends PacketLinkFields {
   id?: string;
   employee_id: string;
   operator_name: string;
@@ -108,7 +110,7 @@ export async function getTodayBoomLiftInspections(
   dateStr?: string
 ): Promise<BoomLiftInspectionRecord[]> {
   try {
-    const today = dateStr || new Date().toLocaleDateString("en-CA");
+    const today = dateStr || getSiteDateStr();
     const { data, error } = await supabase
       .from("daily_boom_lift_inspections")
       .select("*")
@@ -130,6 +132,10 @@ export async function saveBoomLiftInspection(
   record: BoomLiftInspectionRecord
 ): Promise<{ success: boolean; error?: string; id?: string }> {
   try {
+    const bridgeRef =
+      record.bridge_ref_number ||
+      (await generateNextBridgeRef(supabase, "daily_boom_lift_inspections", "BL", record.inspection_date));
+
     const payload = {
       employee_id: record.employee_id,
       operator_name: record.operator_name,
@@ -148,6 +154,10 @@ export async function saveBoomLiftInspection(
       operator_initials: record.operator_initials.trim().toUpperCase(),
       comments: record.comments || "",
       signed_at: record.signed_at || new Date().toISOString(),
+      jha_id: record.jha_id ?? null,
+      bridge_ref_number: bridgeRef,
+      assignment_status: record.assignment_status || "LINKED",
+      task_note: record.task_note || "",
       updated_at: new Date().toISOString(),
     };
 

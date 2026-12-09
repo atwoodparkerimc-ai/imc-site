@@ -1,5 +1,7 @@
-// app/(dashboard)/manager/_components/GrinderInspectionManager.tsx
 "use client";
+
+// app/(dashboard)/manager/_components/GrinderInspectionManager.tsx
+import { getSiteDateStr, getSiteOffsetDateStr, getSiteMinutesOfDay } from "@/lib/time/siteTime";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import {
@@ -27,7 +29,7 @@ export default function GrinderInspectionManager({
   currentUserId,
   currentUserName,
 }: GrinderInspectionManagerProps) {
-  const todayStr = useMemo(() => new Date().toISOString().split("T")[0], []);
+  const todayStr = useMemo(() => getSiteDateStr(), []);
 
   // Categorized State
   const [activeJhas, setActiveJhas] = useState<any[]>([]);
@@ -77,8 +79,7 @@ export default function GrinderInspectionManager({
 
   // Current window suggestion based on time of day
   const currentWindowSuggestion = useMemo(() => {
-    const now = new Date();
-    const currentMins = now.getHours() * 60 + now.getMinutes();
+    const currentMins = getSiteMinutesOfDay();
     let closest = STANDARD_WINDOWS[0];
     for (const w of STANDARD_WINDOWS) {
       const [h, m] = w.start_time.split(":").map(Number);
@@ -313,13 +314,9 @@ export default function GrinderInspectionManager({
       if (timelineScope === "DAY") {
         query = query.eq("inspection_date", batchSingleDate);
       } else if (timelineScope === "WEEK") {
-        const pastWeek = new Date();
-        pastWeek.setDate(now.getDate() - 7);
-        query = query.gte("inspection_date", pastWeek.toISOString().split("T")[0]);
+        query = query.gte("inspection_date", getSiteOffsetDateStr(-7));
       } else if (timelineScope === "MONTH") {
-        const pastMonth = new Date();
-        pastMonth.setDate(now.getDate() - 30);
-        query = query.gte("inspection_date", pastMonth.toISOString().split("T")[0]);
+        query = query.gte("inspection_date", getSiteOffsetDateStr(-30));
       } else if (timelineScope === "CUSTOM") {
         if (!customStartDate || !customEndDate) {
           alert("Please specify both a start date and an end date.");

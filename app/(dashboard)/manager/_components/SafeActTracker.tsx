@@ -11,6 +11,7 @@ interface SafeActTrackerProps {
   allUsers: UserProfile[];
   CustomTooltip: React.ComponentType<any>;
   itemVariants: Variants;
+  sections?: ("chart" | "log")[];
 }
 
 export default function SafeActTracker({
@@ -18,8 +19,11 @@ export default function SafeActTracker({
   rawAwards = [],
   allUsers = [],
   CustomTooltip,
-  itemVariants
+  itemVariants,
+  sections = ["chart", "log"]
 }: SafeActTrackerProps) {
+  const showChart = sections.includes("chart");
+  const showLog = sections.includes("log");
   const [selectedUser, setSelectedUser] = useState<string>("ALL");
   const [timeframe, setTimeframe] = useState<string>("month");
   const [logTimeframe, setLogTimeframe] = useState<string>("month");
@@ -160,6 +164,7 @@ export default function SafeActTracker({
     <motion.div variants={itemVariants} className="space-y-6 font-mono text-slate-100 select-none">
       
       {/* HEADER & CONTROL MATRIX */}
+      {showChart && (
       <div className="border p-4 sm:p-6 shadow-2xl relative overflow-hidden group rounded-sm bg-[var(--color-brand-card)] border-[var(--color-brand-border)]">
         <div className="absolute top-0 left-0 w-full h-[2px] bg-[var(--color-brand-border)] group-hover:bg-[var(--color-brand-blue)] transition-colors duration-300" />
         
@@ -335,7 +340,10 @@ export default function SafeActTracker({
         </div>
       </div>
 
+            )}
+
       {/* TRANSACTION LOG */}
+      {showLog && (
       <div className="border p-4 sm:p-6 shadow-2xl relative overflow-hidden group rounded-sm bg-[var(--color-brand-card)] border-[var(--color-brand-border)]">
         <div className="absolute top-0 left-0 w-full h-[2px] bg-[var(--color-brand-border)] group-hover:bg-[var(--color-brand-blue)] transition-colors duration-300" />
 
@@ -438,6 +446,7 @@ export default function SafeActTracker({
         )}
       </div>
 
+      )}
     </motion.div>
   );
 }

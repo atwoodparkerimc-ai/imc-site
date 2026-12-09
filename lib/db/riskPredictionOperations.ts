@@ -115,7 +115,7 @@ export async function getMonthlyAuditRosterStatus(
   // 1. Fetch active employees (excluding subcontractors)
   const { data: profiles, error: pError } = await supabase
     .from("profiles")
-    .select("id, first_name, last_name, role, location, is_active")
+    .select("id, first_name, last_name, role, location, is_active").neq("role", "client")
     .neq("role", "subcontractor")
     .eq("is_active", true)
     .order("last_name", { ascending: true });

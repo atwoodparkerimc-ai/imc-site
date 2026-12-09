@@ -1,5 +1,6 @@
 "use client";
 
+import { getSiteDateStr, formatSiteDate } from "@/lib/time/siteTime";
 import { useState } from "react";
 import { createClient } from "@/utils/supabase/client";
 import { motion, Variants } from "framer-motion";
@@ -106,7 +107,7 @@ export default function DailyAuditSheet({ employees = [], itemVariants }: DailyA
         return;
       }
 
-      const today = new Date().toISOString().split('T')[0];
+      const today = getSiteDateStr();
       
       const result = await finalizeDailyAuditLog(supabase, {
         auditDate: today,
@@ -206,7 +207,7 @@ export default function DailyAuditSheet({ employees = [], itemVariants }: DailyA
           <div className="grid grid-cols-2 gap-0 border-2 border-[var(--color-brand-border)] print:border-black border-t-0 mb-4 text-xs font-bold uppercase text-slate-200 print:text-black">
             <div className="p-3 border-r border-[var(--color-brand-border)] print:border-black flex flex-col bg-[var(--color-brand-bg)] print:bg-transparent">
               <span className="text-[11px] text-slate-400 print:text-gray-600 mb-1 font-bold">Date:</span>
-              <span className="text-xs sm:text-sm font-black tracking-tight text-slate-100 print:text-black">{new Date().toLocaleDateString()}</span>
+              <span className="text-xs sm:text-sm font-black tracking-tight text-slate-100 print:text-black">{formatSiteDate(new Date())}</span>
             </div>
 
             <div className="p-3 flex flex-col bg-[var(--color-brand-bg)] print:bg-transparent">

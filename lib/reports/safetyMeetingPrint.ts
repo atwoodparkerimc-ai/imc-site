@@ -1,3 +1,4 @@
+import { renderDualBrandHeaderRightHtml, DUAL_BRAND_PRINT_CSS } from "@/lib/reports/bridgeBrandPrint";
 // lib/reports/safetyMeetingPrint.ts
 
 export interface SafetyMeetingPrintEmployeeStat {
@@ -82,10 +83,7 @@ export function renderSafetyMeetingHtml(
                   Environmental Health &amp; Safety Division
                 </div>
               </div>
-              <div class="imc-logo">
-                IMC
-                <div class="imc-sub">Safety Compliance</div>
-              </div>
+              ${renderDualBrandHeaderRightHtml()}
             </div>
             <div class="doc-id-title">IMC-SAF-0012 Safety Meeting Compliance &amp; Training Audit Record</div>
             <div class="doc-meta">
@@ -353,6 +351,7 @@ export const SAFETY_MEETING_PRINT_CSS = `
     margin: 0;
     color: #0f172a;
   }
+  ${DUAL_BRAND_PRINT_CSS}
   .imc-logo {
     font-size: 20pt;
     font-style: italic;

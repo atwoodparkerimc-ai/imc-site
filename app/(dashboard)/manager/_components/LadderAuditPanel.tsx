@@ -1,5 +1,8 @@
-// app/(dashboard)/manager/_components/LadderAuditPanel.tsx
 "use client";
+
+import { getSiteDateStr, getSiteOffsetDateStr } from "@/lib/time/siteTime";
+// app/(dashboard)/manager/_components/LadderAuditPanel.tsx
+import { evaluatePermitRecord } from "@/lib/db/permitEvaluation";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import {
@@ -24,7 +27,7 @@ export default function LadderAuditPanel({
   supabase,
   selectedLocation,
 }: LadderAuditPanelProps) {
-  const todayStr = useMemo(() => new Date().toLocaleDateString("en-CA"), []);
+  const todayStr = useMemo(() => getSiteDateStr(selectedLocation), [selectedLocation]);
 
   const [records, setRecords] = useState<LadderInspectionRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -108,13 +111,9 @@ export default function LadderAuditPanel({
       if (timelineScope === "DAY") {
         query = query.eq("inspection_date", singleDate);
       } else if (timelineScope === "WEEK") {
-        const pastWeek = new Date();
-        pastWeek.setDate(now.getDate() - 7);
-        query = query.gte("inspection_date", pastWeek.toISOString().split("T")[0]);
+        query = query.gte("inspection_date", getSiteOffsetDateStr(-7, selectedLocation));
       } else if (timelineScope === "MONTH") {
-        const pastMonth = new Date();
-        pastMonth.setDate(now.getDate() - 30);
-        query = query.gte("inspection_date", pastMonth.toISOString().split("T")[0]);
+        query = query.gte("inspection_date", getSiteOffsetDateStr(-30, selectedLocation));
       } else if (timelineScope === "CUSTOM") {
         query = query
           .gte("inspection_date", customRangeStart)
@@ -213,9 +212,21 @@ export default function LadderAuditPanel({
                     </td>
                     <td className="p-3 font-mono text-white font-bold">{r.ladder_id_number}</td>
                     <td className="p-3 text-center">
-                      <span className="px-2 py-0.5 text-[9px] font-bold uppercase rounded-xs bg-emerald-500/10 border border-emerald-500/40 text-emerald-300">
-                        ✓ PASSED
-                      </span>
+                      {(() => {
+                        const evalRes = evaluatePermitRecord("ladders", r);
+                        return evalRes.passed ? (
+                          <span className="px-2 py-0.5 text-[9px] font-bold uppercase rounded-xs bg-emerald-500/10 border border-emerald-500/40 text-emerald-300">
+                            ✓ PASSED
+                          </span>
+                        ) : (
+                          <span
+                            title={evalRes.failedItems.join(" • ")}
+                            className="px-2 py-0.5 text-[9px] font-bold uppercase rounded-xs bg-red-500/15 border border-red-500/50 text-red-300"
+                          >
+                            ⚠️ FAILED ({evalRes.failedItems.length})
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="p-3 text-right">
                       <div className="flex items-center justify-end gap-1.5">
@@ -268,7 +279,7 @@ export default function LadderAuditPanel({
                     Manager Override &amp; Review
                   </span>
                   <h3 className="text-sm font-black uppercase text-white">
-                    Edit Ladder Check: {editingRecord.work_area} ({editingRecord.inspection_date})
+                    Edit Ladder Permit: {editingRecord.work_area || "Area"} ({editingRecord.inspection_date || ""})
                   </h3>
                 </div>
                 <button
@@ -287,7 +298,7 @@ export default function LadderAuditPanel({
                       <label className="text-[9px] uppercase font-bold text-slate-400 block mb-1">Work Area</label>
                       <input
                         type="text"
-                        value={editingRecord.work_area}
+                        value={editingRecord.work_area || ""}
                         onChange={(e) => setEditingRecord({ ...editingRecord, work_area: e.target.value })}
                         className="w-full bg-[var(--color-brand-card)] border border-[var(--color-brand-border)] p-1.5 rounded-sm text-white font-bold outline-none"
                       />
@@ -296,7 +307,7 @@ export default function LadderAuditPanel({
                       <label className="text-[9px] uppercase font-bold text-slate-400 block mb-1">Ladder ID #</label>
                       <input
                         type="text"
-                        value={editingRecord.ladder_id_number}
+                        value={editingRecord.ladder_id_number || ""}
                         onChange={(e) => setEditingRecord({ ...editingRecord, ladder_id_number: e.target.value })}
                         className="w-full bg-[var(--color-brand-card)] border border-[var(--color-brand-border)] p-1.5 rounded-sm text-white font-bold outline-none"
                       />
@@ -305,10 +316,112 @@ export default function LadderAuditPanel({
                       <label className="text-[9px] uppercase font-bold text-slate-400 block mb-1">Initials</label>
                       <input
                         type="text"
-                        value={editingRecord.operator_initials}
+                        value={editingRecord.operator_initials || ""}
                         onChange={(e) => setEditingRecord({ ...editingRecord, operator_initials: e.target.value.toUpperCase() })}
                         className="w-full bg-[var(--color-brand-card)] border border-[var(--color-brand-border)] p-1.5 rounded-sm text-white font-bold uppercase outline-none"
                       />
+                    </div>
+                  </div>
+
+                  {/* General Ladder Checks */}
+                  <div className="p-3 bg-[var(--color-brand-bg)] border border-[var(--color-brand-border)] rounded-sm space-y-2">
+                    <span className="text-xs font-bold uppercase text-white block">1. General Ladder Checks:</span>
+                    <div className="space-y-1.5">
+                      {LADDER_GENERAL_ITEMS.map((item) => {
+                        const val = (editingRecord.general_checks || {})[item.id] || "OK";
+                        return (
+                          <div key={item.id} className="flex justify-between items-center gap-2 p-1.5 bg-[var(--color-brand-card)] rounded-xs">
+                            <span className="text-[11px] text-slate-300">{item.label}</span>
+                            <div className="flex gap-1 shrink-0">
+                              {(["OK", "WORN", "N/A"] as const).map((choice) => (
+                                <button
+                                  key={choice}
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingRecord({
+                                      ...editingRecord,
+                                      general_checks: { ...(editingRecord.general_checks || {}), [item.id]: choice },
+                                    })
+                                  }
+                                  className={`px-2 py-0.5 text-[9px] font-bold rounded-xs uppercase cursor-pointer ${
+                                    val === choice ? "bg-[var(--color-brand-blue)] text-white" : "bg-slate-800 text-slate-400"
+                                  }`}
+                                >
+                                  {choice}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Step Ladder Checks */}
+                  <div className="p-3 bg-[var(--color-brand-bg)] border border-[var(--color-brand-border)] rounded-sm space-y-2">
+                    <span className="text-xs font-bold uppercase text-white block">2. Step Ladder Checks:</span>
+                    <div className="space-y-1.5">
+                      {STEP_LADDER_ITEMS.map((item) => {
+                        const val = (editingRecord.step_ladder_checks || {})[item.id] || "N/A";
+                        return (
+                          <div key={item.id} className="flex justify-between items-center gap-2 p-1.5 bg-[var(--color-brand-card)] rounded-xs">
+                            <span className="text-[11px] text-slate-300">{item.label}</span>
+                            <div className="flex gap-1 shrink-0">
+                              {(["OK", "WORN", "N/A"] as const).map((choice) => (
+                                <button
+                                  key={choice}
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingRecord({
+                                      ...editingRecord,
+                                      step_ladder_checks: { ...(editingRecord.step_ladder_checks || {}), [item.id]: choice },
+                                    })
+                                  }
+                                  className={`px-2 py-0.5 text-[9px] font-bold rounded-xs uppercase cursor-pointer ${
+                                    val === choice ? "bg-[var(--color-brand-blue)] text-white" : "bg-slate-800 text-slate-400"
+                                  }`}
+                                >
+                                  {choice}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Extension Ladder Checks */}
+                  <div className="p-3 bg-[var(--color-brand-bg)] border border-[var(--color-brand-border)] rounded-sm space-y-2">
+                    <span className="text-xs font-bold uppercase text-white block">3. Extension Ladder Checks:</span>
+                    <div className="space-y-1.5">
+                      {EXTENSION_LADDER_ITEMS.map((item) => {
+                        const val = (editingRecord.extension_ladder_checks || {})[item.id] || "N/A";
+                        return (
+                          <div key={item.id} className="flex justify-between items-center gap-2 p-1.5 bg-[var(--color-brand-card)] rounded-xs">
+                            <span className="text-[11px] text-slate-300">{item.label}</span>
+                            <div className="flex gap-1 shrink-0">
+                              {(["OK", "WORN", "N/A"] as const).map((choice) => (
+                                <button
+                                  key={choice}
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingRecord({
+                                      ...editingRecord,
+                                      extension_ladder_checks: { ...(editingRecord.extension_ladder_checks || {}), [item.id]: choice },
+                                    })
+                                  }
+                                  className={`px-2 py-0.5 text-[9px] font-bold rounded-xs uppercase cursor-pointer ${
+                                    val === choice ? "bg-[var(--color-brand-blue)] text-white" : "bg-slate-800 text-slate-400"
+                                  }`}
+                                >
+                                  {choice}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 

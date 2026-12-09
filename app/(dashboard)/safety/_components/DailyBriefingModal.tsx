@@ -1,6 +1,6 @@
-// app/(dashboard)/safety/_components/DailyBriefingModal.tsx
 "use client";
 
+// app/(dashboard)/safety/_components/DailyBriefingModal.tsx
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { createPortal } from "react-dom";

@@ -1,6 +1,7 @@
-// app/(dashboard)/manager/_components/MasterComplianceBinder.tsx
 "use client";
 
+import { getSiteDateStr, getSiteOffsetDateStr } from "@/lib/time/siteTime";
+// app/(dashboard)/manager/_components/MasterComplianceBinder.tsx
 import { useState } from "react";
 import {
   printMasterComplianceBinder,
@@ -49,7 +50,7 @@ export default function MasterComplianceBinder({
   selectedLocation = "Nestle Springville",
   locations = ["Nestle Springville", "Springville Shop"],
 }: MasterComplianceBinderProps) {
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = getSiteDateStr(selectedLocation);
 
   // Config States
   const [activeLocation, setActiveLocation] = useState<string>(selectedLocation);
@@ -73,33 +74,16 @@ export default function MasterComplianceBinder({
 
   // Date Range Quick Preset Handlers
   const handleSetPreset = (preset: "TODAY" | "YESTERDAY" | "THIS_WEEK" | "PAST_30") => {
-    const now = new Date();
-    if (preset === "TODAY") {
-      setStartDate(todayStr);
-      setEndDate(todayStr);
-    } else if (preset === "YESTERDAY") {
-      const y = new Date(now);
-      y.setDate(y.getDate() - 1);
-      const yStr = y.toISOString().split("T")[0];
-      setStartDate(yStr);
-      setEndDate(yStr);
-    } else if (preset === "THIS_WEEK") {
-      const d = new Date(now);
-      const day = d.getDay();
-      const diffToMon = d.getDate() - day + (day === 0 ? -6 : 1);
-      const monday = new Date(d.setDate(diffToMon));
-      const friday = new Date(monday);
-      friday.setDate(friday.getDate() + 4);
-
-      setStartDate(monday.toISOString().split("T")[0]);
-      setEndDate(friday.toISOString().split("T")[0]);
-      setJhaSignatureScope("WINDOW"); // Automatically set to weekly consolidated mode
-    } else if (preset === "PAST_30") {
-      const past = new Date(now);
-      past.setDate(past.getDate() - 30);
-      setStartDate(past.toISOString().split("T")[0]);
-      setEndDate(todayStr);
-    }
+    if (preset === "TODAY") { setStartDate(todayStr); setEndDate(todayStr); }
+    else if (preset === "YESTERDAY") { const yStr = getSiteOffsetDateStr(-1, selectedLocation); setStartDate(yStr); setEndDate(yStr); }
+    else if (preset === "THIS_WEEK") {
+      const [y, m, d] = todayStr.split("-").map(Number);
+      const day = new Date(Date.UTC(y, m - 1, d, 12, 0, 0)).getUTCDay();
+      const diff = day === 0 ? -6 : 1 - day;
+      setStartDate(getSiteOffsetDateStr(diff, selectedLocation));
+      setEndDate(getSiteOffsetDateStr(diff + 4, selectedLocation));
+      setJhaSignatureScope("WINDOW");
+    } else if (preset === "PAST_30") { setStartDate(getSiteOffsetDateStr(-30, selectedLocation)); setEndDate(todayStr); }
   };
 
   const toggleForm = (id: string) => {

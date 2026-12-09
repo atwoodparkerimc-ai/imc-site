@@ -146,7 +146,25 @@ export async function getDayMeetingTopic(
 ): Promise<string> {
   const targetLoc = (location || "").trim().toLowerCase();
 
-  // 1. Check Manager Broadcast Override Table (setSiteBriefingOverride)
+  // 1A. Check date-specific site_briefing_schedules first
+  try {
+    const { data: schedMatch } = await supabase
+      .from("site_briefing_schedules")
+      .select("briefing_id, briefing_title")
+      .ilike("location_name", location.trim())
+      .eq("scheduled_date", dateStr)
+      .maybeSingle();
+
+    if (schedMatch?.briefing_id) {
+      const resolved = resolveBriefingTitle(schedMatch.briefing_id);
+      if (resolved) return resolved;
+      if (schedMatch.briefing_title) return schedMatch.briefing_title;
+    }
+  } catch {
+    // Continue to legacy fallback
+  }
+
+  // 1B. Check Manager Broadcast Override Table (setSiteBriefingOverride)
   const overrideTables = [
     "site_briefing_overrides",
     "site_briefings",
@@ -230,6 +248,79 @@ export async function getDayMeetingTopic(
 /**
  * Loads or initializes the Safety Check Sheet for a specific date and location.
  */
+
+/**
+ * Fetches subcontractor worker names + agency/company names from today's briefing_completions
+ * so Daily Safety Checks automatically include sub crews without manual re-entry.
+ */
+export async function fetchMeetingSubcontractorWorkers(
+  supabase: SupabaseClient,
+  dateStr: string,
+  location: string
+): Promise<{ worker_name: string; craft_role: string }[]> {
+  const cleanLoc = (location || "").trim().toLowerCase();
+  try {
+    const [meetingsRes, subProfilesRes] = await Promise.all([
+      supabase
+        .from("briefing_completions")
+        .select("user_id, is_subcontractor, company_name, attendee_names, location, completed_at")
+        .gte("completed_at", `${dateStr}T00:00:00`)
+        .lte("completed_at", `${dateStr}T23:59:59`)
+        .order("completed_at", { ascending: true }),
+      supabase
+        .from("profiles")
+        .select("id, first_name, last_name, nickname, role, company_name"),
+    ]);
+
+    const subCompanyById = new Map<string, string>();
+    (subProfilesRes.data || []).forEach((p: any) => {
+      if (isSubcontractorProfile(p)) {
+        const label =
+          (p.company_name || "").trim() ||
+          formatUserProfileName(p) ||
+          "SUBCONTRACTOR";
+        subCompanyById.set(p.id, label);
+      }
+    });
+
+    const seen = new Set<string>();
+    const results: { worker_name: string; craft_role: string }[] = [];
+
+    (meetingsRes.data || []).forEach((m: any) => {
+      const isSub = Boolean(m.is_subcontractor) || (m.user_id && subCompanyById.has(m.user_id));
+      if (!isSub) return;
+
+      const rowLoc = (m.location || "").trim().toLowerCase();
+      if (cleanLoc && rowLoc && rowLoc !== cleanLoc && !rowLoc.includes(cleanLoc) && !cleanLoc.includes(rowLoc)) {
+        return;
+      }
+
+      const agency =
+        (m.company_name || "").trim() ||
+        (m.user_id ? subCompanyById.get(m.user_id) : "") ||
+        "SUBCONTRACTOR";
+
+      const names = Array.isArray(m.attendee_names) ? m.attendee_names : [];
+      names.forEach((raw: string) => {
+        const cleanName = (raw || "").trim();
+        const key = cleanName.toLowerCase();
+        if (cleanName && !seen.has(key)) {
+          seen.add(key);
+          results.push({
+            worker_name: cleanName,
+            craft_role: agency.toUpperCase(),
+          });
+        }
+      });
+    });
+
+    return results;
+  } catch (err) {
+    console.error("Failed fetching subcontractor meeting attendees:", err);
+    return [];
+  }
+}
+
 export async function getOrCreateDailySafetySheet(
   supabase: SupabaseClient,
   dateStr: string,
@@ -259,7 +350,28 @@ export async function getOrCreateDailySafetySheet(
     // Prefer the live broadcasted topic if current sheet topic is empty
     const finalTopic = sheet.safety_topic?.trim() ? sheet.safety_topic : (liveTopic || "");
 
-    const sortedEntries = (entries || []).sort((a: SafetyCheckEntryRecord, b: SafetyCheckEntryRecord) => {
+    const meetingSubs = await fetchMeetingSubcontractorWorkers(supabase, dateStr, cleanLoc);
+    const mergedRawEntries: SafetyCheckEntryRecord[] = [...(entries || [])];
+    const existingNames = new Set(
+      mergedRawEntries.map((e) => (e.worker_name || "").trim().toLowerCase())
+    );
+
+    meetingSubs.forEach((sub) => {
+      const key = sub.worker_name.trim().toLowerCase();
+      if (!existingNames.has(key)) {
+        existingNames.add(key);
+        mergedRawEntries.push({
+          worker_type: "SUB",
+          worker_name: sub.worker_name,
+          craft_role: sub.craft_role,
+          window_checks: {},
+          comments: "",
+          sort_order: mergedRawEntries.length,
+        });
+      }
+    });
+
+    const sortedEntries = mergedRawEntries.sort((a: SafetyCheckEntryRecord, b: SafetyCheckEntryRecord) => {
       if (a.worker_type !== b.worker_type) {
         return a.worker_type === "EMPLOYEE" ? -1 : 1;
       }
@@ -281,7 +393,7 @@ export async function getOrCreateDailySafetySheet(
   // 2. Query active profiles from Supabase
   const { data: profiles, error } = await supabase
     .from("profiles")
-    .select("*")
+    .select("*").neq("role", "client")
     .neq("is_active", false);
 
   if (error || !profiles) {
@@ -319,6 +431,26 @@ export async function getOrCreateDailySafetySheet(
       comments: "",
       sort_order: idx,
     };
+  });
+
+  const meetingSubs = await fetchMeetingSubcontractorWorkers(supabase, dateStr, cleanLoc);
+  const existingDefaultNames = new Set(
+    defaultEntries.map((e) => (e.worker_name || "").trim().toLowerCase())
+  );
+
+  meetingSubs.forEach((sub) => {
+    const key = sub.worker_name.trim().toLowerCase();
+    if (!existingDefaultNames.has(key)) {
+      existingDefaultNames.add(key);
+      defaultEntries.push({
+        worker_type: "SUB",
+        worker_name: sub.worker_name,
+        craft_role: sub.craft_role,
+        window_checks: {},
+        comments: "",
+        sort_order: defaultEntries.length,
+      });
+    }
   });
 
   return {

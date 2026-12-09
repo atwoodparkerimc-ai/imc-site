@@ -1,3 +1,4 @@
+import { renderDualBrandHeaderRightHtml, DUAL_BRAND_PRINT_CSS } from "@/lib/reports/bridgeBrandPrint";
 // lib/reports/forkTruckInspectionPrint.ts
 import {
   ForkTruckInspectionRecord,
@@ -27,10 +28,7 @@ export function renderForkliftHtml(r: ForkTruckInspectionRecord): string {
               Environmental Health &amp; Safety Division
             </div>
           </div>
-          <div class="imc-logo">
-            IMC
-            <div class="imc-sub">Safety Compliance</div>
-          </div>
+          ${renderDualBrandHeaderRightHtml()}
         </div>
         <div class="doc-id-title">IMC-SAF-0015 Driver's Daily Forklift Pre-Use Inspection</div>
         <div class="doc-meta">
@@ -238,6 +236,7 @@ export const FORK_TRUCK_PRINT_CSS = `
     margin: 0;
     color: #0f172a;
   }
+  ${DUAL_BRAND_PRINT_CSS}
   .imc-logo {
     font-size: 20pt;
     font-style: italic;

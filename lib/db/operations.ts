@@ -1,3 +1,5 @@
+import { getSiteDateStr } from "@/lib/time/siteTime";
+import { PacketLinkFields, generateNextBridgeRef } from "@/lib/db/packetRefHelper";
 import { SupabaseClient } from "@supabase/supabase-js";
 
 // ==========================================
@@ -18,6 +20,21 @@ export interface UserProfile {
   last_safe_act_date?: string;
   terms_accepted_at?: string | null;
   is_active?: boolean; // Active Employment Status Flag
+  primary_location?: string | null;
+  active_loan?: EmployeeLocationLoan | null;
+}
+
+export interface EmployeeLocationLoan {
+  id: string;
+  user_id: string;
+  home_location: string;
+  loan_location: string;
+  start_date: string; // YYYY-MM-DD
+  end_date: string;   // YYYY-MM-DD
+  notes?: string | null;
+  status: 'scheduled' | 'cancelled';
+  created_by?: string | null;
+  created_at?: string;
 }
 
 export interface InventoryItem {
@@ -68,6 +85,144 @@ export interface LedgerActivityItem {
 // ==========================================
 
 /** Fetch an individual employee profile by user ID */
+
+/** Resolve the currently active loan for a user based on the receiving site's 12:00 AM wall-clock date */
+export function resolveActiveLoanForUser(
+  loans: EmployeeLocationLoan[],
+  userId: string
+): EmployeeLocationLoan | null {
+  const userLoans = loans.filter(
+    (l) => l && l.user_id === userId && l.status === "scheduled"
+  );
+  for (const loan of userLoans) {
+    const receivingSiteToday = getSiteDateStr(loan.loan_location);
+    if (receivingSiteToday >= loan.start_date && receivingSiteToday <= loan.end_date) {
+      return loan;
+    }
+  }
+  return null;
+}
+
+export async function getLocationLoans(
+  supabase: SupabaseClient
+): Promise<EmployeeLocationLoan[]> {
+  try {
+    const { data, error } = await supabase
+      .from("employee_location_loans")
+      .select("*")
+      .eq("status", "scheduled")
+      .order("start_date", { ascending: true });
+
+    if (error || !data) return [];
+    return data as EmployeeLocationLoan[];
+  } catch {
+    return [];
+  }
+}
+
+export async function scheduleEmployeeLoan(
+  supabase: SupabaseClient,
+  payload: {
+    userId: string;
+    homeLocation: string;
+    loanLocation: string;
+    startDate: string;
+    endDate: string;
+    notes?: string;
+    createdBy?: string | null;
+  }
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    if (!payload.startDate || !payload.endDate) {
+      return { success: false, error: "Start date and end date are required." };
+    }
+    if (payload.endDate < payload.startDate) {
+      return { success: false, error: "End date must be on or after start date." };
+    }
+    if (payload.homeLocation.trim().toLowerCase() === payload.loanLocation.trim().toLowerCase()) {
+      return { success: false, error: "Loan destination must differ from primary home site." };
+    }
+
+    // Prevent overlapping scheduled/active loans for the same employee
+    const { data: existing } = await supabase
+      .from("employee_location_loans")
+      .select("id, loan_location, start_date, end_date")
+      .eq("user_id", payload.userId)
+      .eq("status", "scheduled")
+      .lte("start_date", payload.endDate)
+      .gte("end_date", payload.startDate);
+
+    if (existing && existing.length > 0) {
+      const conflict = existing[0];
+      return {
+        success: false,
+        error: `Overlaps existing loan to ${conflict.loan_location} (${conflict.start_date} to ${conflict.end_date}).`,
+      };
+    }
+
+    const { error } = await supabase.from("employee_location_loans").insert([
+      {
+        user_id: payload.userId,
+        home_location: payload.homeLocation.trim(),
+        loan_location: payload.loanLocation.trim(),
+        start_date: payload.startDate,
+        end_date: payload.endDate,
+        notes: payload.notes?.trim() || null,
+        status: "scheduled",
+        created_by: payload.createdBy || null,
+      },
+    ]);
+
+    if (error) throw error;
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to schedule employee loan." };
+  }
+}
+
+export async function cancelOrEndEmployeeLoan(
+  supabase: SupabaseClient,
+  loan: EmployeeLocationLoan
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const receivingToday = getSiteDateStr(loan.loan_location);
+    const isCurrentlyActive =
+      receivingToday >= loan.start_date && receivingToday <= loan.end_date;
+
+    if (isCurrentlyActive) {
+      // End active loan immediately by setting end_date to yesterday in receiving site's timezone
+      const [y, m, d] = receivingToday.split("-").map(Number);
+      const yesterdayUtc = new Date(Date.UTC(y, m - 1, d - 1, 12, 0, 0));
+      const yesterdayStr = getSiteDateStr(loan.loan_location, yesterdayUtc);
+
+      if (yesterdayStr < loan.start_date) {
+        const { error } = await supabase
+          .from("employee_location_loans")
+          .update({ status: "cancelled" })
+          .eq("id", loan.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase
+          .from("employee_location_loans")
+          .update({ end_date: yesterdayStr })
+          .eq("id", loan.id);
+        if (error) throw error;
+      }
+    } else {
+      // Cancel future scheduled loan
+      const { error } = await supabase
+        .from("employee_location_loans")
+        .update({ status: "cancelled" })
+        .eq("id", loan.id);
+      if (error) throw error;
+    }
+
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to update employee loan." };
+  }
+}
+
 export async function getEmployeeProfile(
   supabase: SupabaseClient, 
   userId: string
@@ -79,7 +234,32 @@ export async function getEmployeeProfile(
     .single();
 
   if (error || !data) return null;
-  return data as UserProfile;
+
+  const profile = data as UserProfile;
+  profile.primary_location = profile.location || null;
+
+  try {
+    const { data: userLoans } = await supabase
+      .from("employee_location_loans")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("status", "scheduled");
+
+    if (userLoans && userLoans.length > 0) {
+      const activeLoan = resolveActiveLoanForUser(
+        userLoans as EmployeeLocationLoan[],
+        userId
+      );
+      if (activeLoan) {
+        profile.active_loan = activeLoan;
+        profile.location = activeLoan.loan_location;
+      }
+    }
+  } catch {
+    // Non-blocking if migration hasn't been executed yet
+  }
+
+  return profile;
 }
 
 /** Toggle employee active employment status (Manager Only) */
@@ -128,7 +308,7 @@ export async function getUserPointsBalance(
 ): Promise<number> {
   const { data, error } = await supabase
     .from('profiles')
-    .select('points_balance')
+    .select('points_balance').neq('role', 'client')
     .eq('id', userId)
     .single();
 
@@ -186,7 +366,7 @@ export async function initializeBackdatedPoints(
   return { success: true };
 }
 
-/** Fetch list of team members at the SAME LOCATION, excluding current user, inactive staff, and subcontractors */
+/** Fetch list of team members at the SAME LOCATION, excluding current user, inactive staff, subcontractors, and clients */
 export async function getPeerProfiles(
   supabase: SupabaseClient, 
   userId: string,
@@ -194,10 +374,11 @@ export async function getPeerProfiles(
 ): Promise<Pick<UserProfile, 'id' | 'first_name' | 'last_name' | 'nickname' | 'location'>[]> {
   let query = supabase
     .from('profiles')
-    .select('id, first_name, last_name, nickname, location')
+    .select('id, first_name, last_name, nickname, location').neq('role', 'client')
     .neq('id', userId)
     .neq('is_active', false)
-    .neq('role', 'subcontractor'); // Excludes subcontractors from peer awards
+    .neq('role', 'subcontractor')
+    .neq('role', 'client'); // Excludes subcontractors and client reps from peer awards
 
   // Strictly filter peers matching active site location if provided
   if (userLocation) {
@@ -438,14 +619,15 @@ export async function completeDailySafetyBriefing(
     location?: string;
   }
 ): Promise<{ success: boolean; alreadyCheckedIn?: boolean; error?: string }> {
-  const todayStr = new Date().toISOString().split('T')[0];
-
-  // 1. Check if user already signed the daily check-in
+  // 1. Check if user already signed the daily check-in & resolve facility timezone
   const { data: profile } = await supabase
     .from('profiles')
-    .select('last_safety_check, location')
+    .select('last_safety_check, location').neq('role', 'client')
     .eq('id', userId)
     .single();
+
+  const resolvedLocation = briefingMeta?.location || profile?.location || "Nestle Springville";
+  const todayStr = getSiteDateStr(resolvedLocation);
 
   if (profile?.last_safety_check === todayStr) {
     return { success: false, alreadyCheckedIn: true };
@@ -506,15 +688,15 @@ export async function submitSafeActReport(
   supabase: SupabaseClient, 
   payload: { reporterId: string; recipientId: string; reason: string }
 ): Promise<{ success: boolean; alreadyReportedToday?: boolean; recipientBonusGranted?: boolean; error?: string }> {
-  const todayStr = new Date().toISOString().split('T')[0];
-  const startOfDay = `${todayStr}T00:00:00.000Z`;
-
   // 1. Verify reporter hasn't already filed a report today & fetch display name
   const { data: reporterProfile } = await supabase
     .from('profiles')
-    .select('last_safe_act_date, first_name, last_name, nickname')
+    .select('last_safe_act_date, first_name, last_name, nickname, location').neq('role', 'client')
     .eq('id', payload.reporterId)
     .single();
+
+  const todayStr = getSiteDateStr(reporterProfile?.location);
+  const startOfDay = `${todayStr}T00:00:00.000Z`;
 
   if (reporterProfile?.last_safe_act_date === todayStr) {
     return { success: false, alreadyReportedToday: true };
@@ -614,7 +796,7 @@ export async function awardPointsToEmployee(
   // 1. Fetch manager name for clean popup messaging
   const { data: managerProfile } = await supabase
     .from('profiles')
-    .select('first_name, last_name, nickname')
+    .select('first_name, last_name, nickname').neq('role', 'client')
     .eq('id', payload.managerId)
     .single();
 
@@ -768,23 +950,40 @@ export async function getUserLedgerActivity(
 
 /** Fetch master data set required for the Manager Command Center */
 export async function getManagerMasterData(supabase: SupabaseClient) {
-  const [teamRes, awardsRes, actsRes, meetingsRes, redemptionsRes] = await Promise.all([
+  const [teamRes, awardsRes, actsRes, meetingsRes, redemptionsRes, fetchedLoans] = await Promise.all([
     supabase
       .from('profiles')
       .select('id, first_name, last_name, nickname, role, points_balance, location, must_change_password, is_active')
+      .neq('role', 'client')
       .order('first_name'),
     supabase.from('point_ledger').select('*').gt('amount', 0),
     supabase.from('safe_acts').select('*'),
     supabase.from('safety_meetings').select('*'),
-    supabase.from('redemptions').select('id', { count: 'exact' })
+    supabase.from('redemptions').select('id', { count: 'exact' }),
+    getLocationLoans(supabase)
   ]);
 
-  const allUsers = (teamRes.data as UserProfile[]) || [];
-  // Active team strictly excludes managers, subcontractors, and inactive staff
-  const activeTeam = allUsers.filter(p => 
-    p.role !== 'manager' && 
-    p.role !== 'subcontractor' && 
-    p.is_active !== false
+  const resolvedLoans = (fetchedLoans as EmployeeLocationLoan[]) || [];
+
+  const allUsers = ((teamRes.data as UserProfile[]) || [])
+    .filter((p) => (p.role || "").trim().toLowerCase() !== "client")
+    .map((p) => {
+      const activeLoan = resolveActiveLoanForUser(resolvedLoans, p.id);
+      return {
+        ...p,
+        primary_location: p.location || null,
+        active_loan: activeLoan,
+        location: activeLoan ? activeLoan.loan_location : p.location,
+      };
+    });
+
+  // Active team strictly excludes managers, subcontractors, clients, and inactive staff
+  const activeTeam = allUsers.filter(
+    (p) =>
+      p.role !== "manager" &&
+      p.role !== "subcontractor" &&
+      (p.role || "").trim().toLowerCase() !== "client" &&
+      p.is_active !== false
   );
 
   return {
@@ -793,7 +992,8 @@ export async function getManagerMasterData(supabase: SupabaseClient) {
     awards: (awardsRes.data as PointLedgerEntry[]) || [],
     safeActs: (actsRes.data as SafeActRecord[]) || [],
     safetyMeetings: (meetingsRes.data as SafetyMeetingRecord[]) || [],
-    requisitionCount: redemptionsRes.count || 0
+    requisitionCount: redemptionsRes.count || 0,
+    locationLoans: resolvedLoans
   };
 }
 
@@ -1148,53 +1348,155 @@ export async function updateInventoryItem(
 // 9. SITE-SPECIFIC BRIEFING ROUTING
 // ==========================================
 
+export interface SiteBriefingSchedule {
+  id: string;
+  location_name: string;
+  briefing_id: string;
+  briefing_title: string;
+  scheduled_date: string; // YYYY-MM-DD
+  created_by?: string | null;
+  created_at?: string;
+}
+
 export async function setSiteBriefingOverride(
   supabase: SupabaseClient,
   locationName: string,
-  briefingId: string
+  briefingId: string,
+  targetDate?: string,
+  briefingTitle?: string,
+  createdBy?: string | null
 ): Promise<{ success: boolean; error?: string }> {
-  const now = new Date();
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  
-  const { data, error } = await supabase
-    .from('locations')
-    .update({
-      active_briefing_id: briefingId,
-      active_briefing_date: todayStr
-    })
-    .ilike('name', locationName.trim())
-    .select();
+  const cleanLoc = locationName.trim();
+  const siteToday = getSiteDateStr(cleanLoc);
+  const scheduledDate = (targetDate || siteToday).trim();
 
-  if (error) return { success: false, error: error.message };
+  // 1. Upsert into site_briefing_schedules for date-specific activation
+  const { error: scheduleError } = await supabase
+    .from("site_briefing_schedules")
+    .upsert(
+      [
+        {
+          location_name: cleanLoc,
+          briefing_id: briefingId,
+          briefing_title: briefingTitle || briefingId.toUpperCase(),
+          scheduled_date: scheduledDate,
+          created_by: createdBy || null,
+        },
+      ],
+      { onConflict: "location_name,scheduled_date" }
+    );
 
-  if (!data || data.length === 0) {
-    return { success: false, error: `Location '${locationName}' not found or blocked by RLS.` };
+  if (scheduleError) {
+    return { success: false, error: scheduleError.message };
+  }
+
+  // 2. Keep legacy locations columns synced when broadcasting for today
+  if (scheduledDate === siteToday) {
+    await supabase
+      .from("locations")
+      .update({
+        active_briefing_id: briefingId,
+        active_briefing_date: scheduledDate,
+      })
+      .ilike("name", cleanLoc);
   }
 
   return { success: true };
 }
 
+export async function getScheduledSiteBriefings(
+  supabase: SupabaseClient,
+  locationName?: string | null
+): Promise<SiteBriefingSchedule[]> {
+  try {
+    let query = supabase
+      .from("site_briefing_schedules")
+      .select("*")
+      .order("scheduled_date", { ascending: true });
+
+    if (locationName && locationName !== "ALL") {
+      query = query.ilike("location_name", locationName.trim());
+    }
+
+    const { data, error } = await query;
+    if (error || !data) return [];
+
+    // Return active (today) and upcoming schedules based on each site's local date
+    return (data as SiteBriefingSchedule[]).filter((row) => {
+      const siteToday = getSiteDateStr(row.location_name);
+      return row.scheduled_date >= siteToday;
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteScheduledSiteBriefing(
+  supabase: SupabaseClient,
+  schedule: SiteBriefingSchedule
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { error } = await supabase
+      .from("site_briefing_schedules")
+      .delete()
+      .eq("id", schedule.id);
+
+    if (error) throw error;
+
+    // Clear legacy locations override if it matched this date & site
+    await supabase
+      .from("locations")
+      .update({
+        active_briefing_id: null,
+        active_briefing_date: null,
+      })
+      .ilike("name", schedule.location_name.trim())
+      .eq("active_briefing_date", schedule.scheduled_date);
+
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to remove scheduled briefing." };
+  }
+}
+
 export async function getActiveSiteBriefingId(
   supabase: SupabaseClient,
-  locationName: string | null | undefined
+  locationName: string | null | undefined,
+  dateOverride?: string
 ): Promise<string | null> {
   if (!locationName) return null;
-  
-  const now = new Date();
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  
+  const cleanLoc = locationName.trim();
+  const targetDate = dateOverride || getSiteDateStr(cleanLoc);
+
+  // 1. Check date-specific schedule table first
+  try {
+    const { data: schedData } = await supabase
+      .from("site_briefing_schedules")
+      .select("briefing_id")
+      .ilike("location_name", cleanLoc)
+      .eq("scheduled_date", targetDate)
+      .maybeSingle();
+
+    if (schedData?.briefing_id) {
+      return schedData.briefing_id;
+    }
+  } catch {
+    // Fall through to legacy locations table
+  }
+
+  // 2. Fallback to legacy locations table
   const { data, error } = await supabase
-    .from('locations')
-    .select('active_briefing_id, active_briefing_date')
-    .ilike('name', locationName.trim())
+    .from("locations")
+    .select("active_briefing_id, active_briefing_date")
+    .ilike("name", cleanLoc)
     .maybeSingle();
 
   if (error || !data) return null;
-  
-  if (data.active_briefing_date === todayStr) {
+
+  if (data.active_briefing_date === targetDate) {
     return data.active_briefing_id;
   }
-  
+
   return null;
 }
 
@@ -1222,11 +1524,11 @@ export async function completeSubcontractorSafetyBriefing(
   payload: SubcontractorBriefingPayload
 ): Promise<{ success: boolean; alreadyCheckedIn?: boolean; error?: string }> {
   try {
-    const todayDate = new Date().toISOString().split("T")[0];
+    const todayDate = getSiteDateStr();
 
     const { data: profile, error: profileErr } = await supabase
       .from("profiles")
-      .select("id, last_safety_check, role")
+      .select("id, last_safety_check, role").neq("role", "client")
       .eq("id", subcontractorProfileId)
       .single();
 
@@ -1333,7 +1635,7 @@ export async function getJhaStepTemplates(supabase: any): Promise<JhaStepTemplat
  */
 export async function getActiveDailyJhas(supabase: any, location: string): Promise<DailyJhaRecord[]> {
   try {
-    const today = new Date().toISOString().split("T")[0];
+    const today = getSiteDateStr();
     let query = supabase
       .from("daily_jhas")
       .select("*")
@@ -1385,7 +1687,7 @@ export async function getPausedDailyJhas(supabase: any, location: string): Promi
 /** 4. Fetch all STAGED / ON HOLD (Pending future or manual release) JHAs */
 export async function getStagedDailyJhas(supabase: any, location: string): Promise<DailyJhaRecord[]> {
   try {
-    const today = new Date().toISOString().split("T")[0];
+    const today = getSiteDateStr();
     let query = supabase
       .from("daily_jhas")
       .select("*")
@@ -1439,12 +1741,15 @@ export async function createDailyJha(
   managerId: string
 ): Promise<{ success: boolean; data?: DailyJhaRecord; error?: string }> {
   try {
+    const jhaDate = payload.date || getSiteDateStr(payload.location);
+    const jhaBridgeRef = await generateNextBridgeRef(supabase, "daily_jhas", "JHA", jhaDate);
     const { data, error } = await supabase
       .from("daily_jhas")
       .insert({
+        bridge_ref_number: jhaBridgeRef,
         title: payload.title,
         location: payload.location,
-        date: payload.date || new Date().toISOString().split("T")[0],
+        date: payload.date || getSiteDateStr(payload.location),
         supervisor: payload.supervisor,
         status: payload.status || "ACTIVE",
         training_required: payload.training_required || [],
@@ -1486,6 +1791,12 @@ export async function updateDailyJha(
         updatePayload.paused_at = new Date().toISOString();
       } else if (payload.status === "ACTIVE") {
         updatePayload.reopened_at = new Date().toISOString();
+        if ((payload as any).reopen_reason !== undefined) {
+          updatePayload.reopen_reason = (payload as any).reopen_reason;
+        }
+        if ((payload as any).reopened_by_name !== undefined) {
+          updatePayload.reopened_by_name = (payload as any).reopened_by_name;
+        }
       }
     }
     if (payload.training_required !== undefined) updatePayload.training_required = payload.training_required;
@@ -1502,6 +1813,38 @@ export async function updateDailyJha(
       .eq("id", jhaId);
 
     if (error) return { success: false, error: error.message };
+
+    if (payload.status === "ACTIVE" && (payload as any).reopen_reason) {
+      await supabase
+        .from("jha_packet_signoffs")
+        .update({
+          signoff_status: "SUPERSEDED",
+          reopen_reason: (payload as any).reopen_reason,
+          reopened_at: updatePayload.reopened_at,
+          reopened_by_name: (payload as any).reopened_by_name || "",
+        })
+        .eq("jha_id", jhaId)
+        .eq("signoff_status", "ACTIVE");
+
+      const { data: jhaRow } = await supabase
+        .from("daily_jhas")
+        .select("host_packet_id")
+        .eq("id", jhaId)
+        .maybeSingle();
+
+      if (jhaRow?.host_packet_id) {
+        await supabase
+          .from("host_permit_packets")
+          .update({
+            status: "REOPENED_PENDING",
+            reopen_reason: (payload as any).reopen_reason,
+            reopened_by_name: (payload as any).reopened_by_name || "",
+            reopened_at: updatePayload.reopened_at,
+          })
+          .eq("id", jhaRow.host_packet_id);
+      }
+    }
+
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to update JHA" };
@@ -1532,24 +1875,54 @@ export async function signDailyJha(
   location: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const todayDate = new Date().toISOString().split("T")[0];
+    const todayDate = getSiteDateStr();
     const nowIso = new Date().toISOString();
 
-    const { error } = await supabase
+    const payload = {
+      jha_id: jhaId,
+      user_id: userId,
+      employee_name: employeeName,
+      location,
+      signed_at: nowIso,
+      sign_date: todayDate,
+    };
+
+    let { error } = await supabase
       .from("jha_acknowledgments")
-      .upsert(
-        {
-          jha_id: jhaId,
-          user_id: userId,
-          employee_name: employeeName,
-          location,
-          signed_at: nowIso,
-          sign_date: todayDate,
-        },
-        { onConflict: "jha_id,user_id,sign_date" }
-      );
+      .upsert(payload, { onConflict: "jha_id,user_id,employee_name,sign_date" });
+
+    // Fallback to plain insert if onConflict constraint differs
+    if (error) {
+      const insertRes = await supabase.from("jha_acknowledgments").insert(payload);
+      if (!insertRes.error || insertRes.error.code === "23505") {
+        error = null;
+      } else {
+        error = insertRes.error;
+      }
+    }
 
     if (error) return { success: false, error: error.message };
+
+    // Auto-attach today's existing tool check (if any) to this newly signed JHA
+    const { data: todayTools } = await supabase
+      .from("daily_tool_inspections")
+      .select("id, jha_id, linked_jha_ids")
+      .eq("user_id", userId)
+      .eq("inspection_date", todayDate);
+
+    for (const tc of todayTools || []) {
+      const existingArr = Array.isArray(tc.linked_jha_ids) ? tc.linked_jha_ids : [];
+      const merged = Array.from(new Set([...(tc.jha_id ? [tc.jha_id] : []), ...existingArr, jhaId]));
+      await supabase
+        .from("daily_tool_inspections")
+        .update({
+          jha_id: tc.jha_id || jhaId,
+          linked_jha_ids: merged,
+          assignment_status: "LINKED",
+        })
+        .eq("id", tc.id);
+    }
+
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to record sign-off" };
@@ -1562,7 +1935,7 @@ export async function getUserSignedJhaIdsToday(
   userId: string
 ): Promise<string[]> {
   try {
-    const today = new Date().toISOString().split("T")[0];
+    const today = getSiteDateStr();
     const startOfDay = `${today}T00:00:00.000Z`;
 
     const { data, error } = await supabase
@@ -1588,7 +1961,7 @@ export async function signSubcontractorDailyJha(
   workerNames: string[]
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const todayDate = new Date().toISOString().split("T")[0];
+    const todayDate = getSiteDateStr();
     const nowIso = new Date().toISOString();
 
     const rows = workerNames.map((name) => ({
@@ -1625,7 +1998,7 @@ export interface EmployeeToolboxItem {
   last_tape_verified_month: string | null;
 }
 
-export interface DailyToolInspectionRecord {
+export interface DailyToolInspectionRecord extends PacketLinkFields {
   id: string;
   user_id: string;
   employee_name: string;
@@ -1749,16 +2122,27 @@ export async function recordDailyToolInspection(
     location: string;
     tapeColorVerified: string;
     toolsInspected: string[];
+    jhaId?: string | null;
+    assignmentStatus?: "LINKED" | "UNASSIGNED_PENDING" | "STANDALONE_APPROVED";
+    taskNote?: string;
   }
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const today = new Date().toISOString().split("T")[0];
+    const today = getSiteDateStr();
     const nowIso = new Date().toISOString();
+
+    // Automatically bind tool check to ALL JHAs signed by this worker today
+    const signedIdsToday = await getUserSignedJhaIdsToday(supabase, payload.userId);
+    const allLinkedIds = Array.from(
+      new Set([...signedIdsToday, ...(payload.jhaId ? [payload.jhaId] : [])])
+    );
+    const primaryJhaId = allLinkedIds[0] || null;
+    const autoStatus = allLinkedIds.length > 0 ? "LINKED" : (payload.assignmentStatus || "UNASSIGNED_PENDING");
 
     // 1. Check if user already has an active inspection for today
     const { data: existing, error: fetchErr } = await supabase
       .from("daily_tool_inspections")
-      .select("id, tools_inspected")
+      .select("id, tools_inspected, linked_jha_ids, jha_id")
       .eq("user_id", payload.userId)
       .eq("inspection_date", today)
       .order("signed_at", { ascending: false })
@@ -1772,6 +2156,10 @@ export async function recordDailyToolInspection(
       const existingTools: string[] = Array.isArray(existing.tools_inspected) ? existing.tools_inspected : [];
       const mergedSet = new Set([...existingTools, ...payload.toolsInspected]);
       const mergedList = Array.from(mergedSet);
+      const prevIds = Array.isArray(existing.linked_jha_ids) ? existing.linked_jha_ids : [];
+      const mergedJhaIds = Array.from(
+        new Set([...prevIds, ...(existing.jha_id ? [existing.jha_id] : []), ...allLinkedIds])
+      );
 
       const { error: updateError } = await supabase
         .from("daily_tool_inspections")
@@ -1781,6 +2169,10 @@ export async function recordDailyToolInspection(
           tape_color_verified: payload.tapeColorVerified,
           tools_inspected: mergedList,
           signed_at: nowIso,
+          jha_id: existing.jha_id || mergedJhaIds[0] || null,
+          linked_jha_ids: mergedJhaIds,
+          assignment_status: mergedJhaIds.length > 0 ? "LINKED" : autoStatus,
+          ...(payload.taskNote !== undefined ? { task_note: payload.taskNote } : {}),
         })
         .eq("id", existing.id);
 
@@ -1789,6 +2181,7 @@ export async function recordDailyToolInspection(
     }
 
     // 2. No record exists today yet -> create fresh inspection
+    const bridgeRef = await generateNextBridgeRef(supabase, "daily_tool_inspections", "TC", today);
     const { error: insertError } = await supabase
       .from("daily_tool_inspections")
       .insert({
@@ -1799,6 +2192,11 @@ export async function recordDailyToolInspection(
         tape_color_verified: payload.tapeColorVerified,
         tools_inspected: payload.toolsInspected,
         signed_at: nowIso,
+        jha_id: primaryJhaId,
+        linked_jha_ids: allLinkedIds,
+        bridge_ref_number: bridgeRef,
+        assignment_status: autoStatus,
+        task_note: payload.taskNote || "",
       });
 
     if (insertError) throw insertError;
@@ -1813,7 +2211,7 @@ export async function recordDailyToolInspection(
 export async function hasCompletedToolInspectionToday(supabase: any, userId: string): Promise<boolean> {
   if (!userId) return false;
 
-  const today = new Date().toISOString().split("T")[0];
+  const today = getSiteDateStr();
   const { data, error } = await supabase
     .from("daily_tool_inspections")
     .select("id")
@@ -1841,7 +2239,7 @@ export async function getTodayToolInspection(
 ): Promise<DailyToolInspectionRecord | null> {
   if (!userId) return null;
 
-  const today = new Date().toISOString().split("T")[0];
+  const today = getSiteDateStr();
   const { data, error } = await supabase
     .from("daily_tool_inspections")
     .select("*")
@@ -1879,7 +2277,7 @@ export async function appendToolsToTodayInspection(
   }
 
   try {
-    const today = new Date().toISOString().split("T")[0];
+    const today = getSiteDateStr();
     const nowIso = new Date().toISOString();
 
     // 1. Fetch current inspection for today
@@ -1986,4 +2384,76 @@ export async function getToolInspectionsLedger(
   }
 
   return data || [];
+}
+/** Sign a Daily JHA for every individual worker on a subcontractor crew roster */
+export async function signSubcontractorCrewDailyJha(
+  supabase: any,
+  jhaId: string,
+  subcontractorUserId: string,
+  companyName: string,
+  attendeeNames: string[],
+  location: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const todayDate = getSiteDateStr(location);
+    const nowIso = new Date().toISOString();
+    const cleanCompany = companyName.trim();
+
+    const uniqueWorkers = Array.from(
+      new Set(attendeeNames.map((n) => n.trim()).filter(Boolean))
+    );
+
+    if (uniqueWorkers.length === 0) {
+      return { success: false, error: "No crew worker names provided for JHA sign-off." };
+    }
+
+    const rows = uniqueWorkers.map((worker) => {
+      const displayLabel = worker.toLowerCase().includes(cleanCompany.toLowerCase())
+        ? worker
+        : `${worker} (${cleanCompany})`;
+      return {
+        jha_id: jhaId,
+        user_id: subcontractorUserId,
+        employee_name: displayLabel,
+        location,
+        signed_at: nowIso,
+        sign_date: todayDate,
+      };
+    });
+
+    const { error } = await supabase
+      .from("jha_acknowledgments")
+      .upsert(rows, { onConflict: "jha_id,user_id,employee_name,sign_date" });
+
+    if (error) return { success: false, error: error.message };
+
+    // Auto-attach today's subcontractor group tool inspection to this newly signed JHA
+    const { data: todayTools } = await supabase
+      .from("daily_tool_inspections")
+      .select("id, jha_id, linked_jha_ids")
+      .eq("user_id", subcontractorUserId)
+      .eq("inspection_date", todayDate);
+
+    for (const tc of todayTools || []) {
+      const existingArr = Array.isArray(tc.linked_jha_ids) ? tc.linked_jha_ids : [];
+      const merged = Array.from(
+        new Set([...(tc.jha_id ? [tc.jha_id] : []), ...existingArr, jhaId])
+      );
+      await supabase
+        .from("daily_tool_inspections")
+        .update({
+          jha_id: tc.jha_id || jhaId,
+          linked_jha_ids: merged,
+          assignment_status: "LINKED",
+        })
+        .eq("id", tc.id);
+    }
+
+    return { success: true };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Unexpected failure signing subcontractor crew JHA",
+    };
+  }
 }

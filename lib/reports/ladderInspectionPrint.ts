@@ -1,3 +1,4 @@
+import { renderDualBrandHeaderRightHtml, DUAL_BRAND_PRINT_CSS } from "@/lib/reports/bridgeBrandPrint";
 // lib/reports/ladderInspectionPrint.ts
 import {
   LadderInspectionRecord,
@@ -27,10 +28,7 @@ export function renderLadderHtml(r: LadderInspectionRecord): string {
               Environmental Health &amp; Safety Division
             </div>
           </div>
-          <div class="imc-logo">
-            IMC
-            <div class="imc-sub">Safety Compliance</div>
-          </div>
+          ${renderDualBrandHeaderRightHtml()}
         </div>
         <div class="doc-id-title">IMC-SAF-0013 Work-Area Ladder Safety &amp; Pre-Use Inspection Checklist</div>
         <div class="doc-meta">
@@ -263,6 +261,7 @@ export const LADDER_PRINT_CSS = `
     margin: 0;
     color: #0f172a;
   }
+  ${DUAL_BRAND_PRINT_CSS}
   .imc-logo {
     font-size: 18pt;
     font-style: italic;

@@ -1,8 +1,10 @@
-// app/(dashboard)/dashboard/_components/DailyForkTruckModal.tsx
 "use client";
 
+import { getSiteDateStr } from "@/lib/time/siteTime";
+// app/(dashboard)/dashboard/_components/DailyForkTruckModal.tsx
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
+import JobPacketSelector, { JobPacketSelection } from "@/app/(dashboard)/dashboard/_components/JobPacketSelector";
 import {
   VISUAL_CHECK_ITEMS,
   OPERATIONAL_CHECK_ITEMS,
@@ -34,7 +36,7 @@ export default function DailyForkTruckModal({
   existingRecord = null,
   mode = "create",
 }: DailyForkTruckModalProps) {
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = getSiteDateStr(location);
 
   const isReadOnly = mode === "view" && Boolean(existingRecord);
 
@@ -49,6 +51,12 @@ export default function DailyForkTruckModal({
   const [noHorseplay, setNoHorseplay] = useState(false);
   const [initials, setInitials] = useState("");
   const [comments, setComments] = useState("");
+  const [packetSelection, setPacketSelection] = useState<JobPacketSelection>({
+    isValid: false,
+    jhaId: null,
+    assignmentStatus: "LINKED",
+    taskNote: "",
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -96,6 +104,11 @@ export default function DailyForkTruckModal({
 
     if (isReadOnly) return;
 
+    if (!packetSelection.isValid) {
+      alert("Please select an active signed JHA or enter a Quick Site Task description before submitting.");
+      return;
+    }
+
     if (!liftNumber.trim()) {
       alert("Please enter the Lift / Unit #.");
       return;
@@ -139,6 +152,9 @@ export default function DailyForkTruckModal({
       no_horseplay: noHorseplay,
       operator_initials: initials.trim(),
       comments: comments.trim(),
+      jha_id: packetSelection.jhaId,
+      assignment_status: packetSelection.assignmentStatus,
+      task_note: packetSelection.taskNote,
     };
 
     const res = await saveForkTruckInspection(supabase, record);
@@ -219,6 +235,18 @@ export default function DailyForkTruckModal({
                 {feedback}
               </div>
             )}
+
+            <JobPacketSelector
+              supabase={supabase}
+              userId={userId}
+              userName={userName}
+              location={location || "Nestle Springville"}
+              isReadOnly={isReadOnly}
+              initialJhaId={existingRecord?.jha_id}
+              initialAssignmentStatus={existingRecord?.assignment_status}
+              initialTaskNote={existingRecord?.task_note}
+              onChange={setPacketSelection}
+            />
 
             {/* Operator & Unit Card */}
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3.5 rounded-sm bg-[var(--color-brand-bg)] border border-[var(--color-brand-border)]">
@@ -503,7 +531,7 @@ export default function DailyForkTruckModal({
                   </button>
                   <button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || !packetSelection.isValid}
                     className="px-6 py-2 bg-[var(--color-brand-blue)] hover:bg-white hover:text-black text-white uppercase font-black text-xs rounded-sm cursor-pointer transition-all shadow-md active:scale-[0.98] disabled:opacity-50"
                   >
                     {isSubmitting ? "Verifying..." : "Sign & Record Inspection ↗"}

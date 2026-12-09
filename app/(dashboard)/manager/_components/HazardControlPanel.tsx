@@ -1,5 +1,6 @@
 "use client";
 
+import { getSiteOffsetDateStr } from "@/lib/time/siteTime";
 import { useEffect, useState } from "react";
 import { createClient } from "@/utils/supabase/client";
 
@@ -14,6 +15,7 @@ const FALLBACK_LOCATIONS = ["Springville Shop", "Nestle Gaffney", "Nestle Spring
 interface HazardControlPanelProps {
   selectedLocation?: string;
   locations?: string[];
+  lockToSite?: boolean;
 }
 
 const HAZARD_LEVELS = [
@@ -27,7 +29,8 @@ const HAZARD_LEVELS = [
 
 export default function HazardControlPanel({ 
   selectedLocation = "Springville Shop",
-  locations: initialLocations
+  locations: initialLocations,
+  lockToSite = false
 }: HazardControlPanelProps) {
   const [supabase] = useState(() => createClient());
 
@@ -42,9 +45,7 @@ export default function HazardControlPanel({
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<{ msg: string; isError: boolean } | null>(null);
 
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayStr = yesterday.toISOString().split("T")[0];
+  const yesterdayStr = getSiteOffsetDateStr(-1, targetSite || selectedLocation);
 
   // Fetch locations from database if not passed as prop
   useEffect(() => {
@@ -98,6 +99,8 @@ export default function HazardControlPanel({
 
   const handleSave = async (selectedLevel: number) => {
     if (selectedLevel === hazardCount || isSaving) return;
+    const effectiveSite = lockToSite ? selectedLocation : targetSite;
+    if (!effectiveSite || effectiveSite === "ALL") return;
 
     setIsSaving(true);
     setStatusMessage(null);
@@ -108,7 +111,7 @@ export default function HazardControlPanel({
       recordedDate: yesterdayStr,
       hazardCount: selectedLevel,
       updatedBy: user?.id || null,
-      location: targetSite
+      location: effectiveSite
     });
 
     setIsSaving(false);
@@ -117,7 +120,7 @@ export default function HazardControlPanel({
       setStatusMessage({ msg: `FAILED: ${result.error?.toUpperCase()}`, isError: true });
     } else {
       setHazardCount(selectedLevel);
-      setStatusMessage({ msg: `UPDATED [${targetSite.toUpperCase()}]: LEVEL ${selectedLevel}`, isError: false });
+      setStatusMessage({ msg: `UPDATED [${effectiveSite.toUpperCase()}]: LEVEL ${selectedLevel}`, isError: false });
       setTimeout(() => setStatusMessage(null), 2500);
     }
   };
@@ -147,20 +150,26 @@ export default function HazardControlPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* Location Selector */}
+          {/* Location Selector (or Locked Site Badge for Host Portal) */}
           <div className="flex items-center gap-2 w-full sm:w-auto">
             <span className="text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase tracking-widest">Site:</span>
-            <select
-              value={targetSite}
-              onChange={(e) => setTargetSite(e.target.value)}
-              className="w-full sm:w-auto min-h-[44px] text-xs text-slate-200 font-bold uppercase py-2 px-3 outline-none transition-all cursor-pointer rounded-sm border bg-[var(--color-brand-bg)] border-[var(--color-brand-border)] focus:border-[var(--color-brand-blue)] touch-manipulation"
-            >
-              {(availableLocations || []).map((loc) => (
-                <option key={loc} value={loc} className="bg-[var(--color-brand-card)] text-white">
-                  {loc}
-                </option>
-              ))}
-            </select>
+            {lockToSite ? (
+              <div className="w-full sm:w-auto min-h-[44px] flex items-center text-xs text-slate-200 font-bold uppercase py-2 px-3 rounded-sm border bg-[var(--color-brand-bg)] border-[var(--color-brand-border)]">
+                {selectedLocation}
+              </div>
+            ) : (
+              <select
+                value={targetSite}
+                onChange={(e) => setTargetSite(e.target.value)}
+                className="w-full sm:w-auto min-h-[44px] text-xs text-slate-200 font-bold uppercase py-2 px-3 outline-none transition-all cursor-pointer rounded-sm border bg-[var(--color-brand-bg)] border-[var(--color-brand-border)] focus:border-[var(--color-brand-blue)] touch-manipulation"
+              >
+                {(availableLocations || []).map((loc) => (
+                  <option key={loc} value={loc} className="bg-[var(--color-brand-card)] text-white">
+                    {loc}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           {/* Current Broadcast Indicator Pill */}

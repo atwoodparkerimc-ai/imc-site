@@ -1,8 +1,10 @@
+import { getSiteDateStr } from "@/lib/time/siteTime";
 // lib/db/forkTruckOperations.ts
 import { SupabaseClient } from "@supabase/supabase-js";
+import { PacketLinkFields, generateNextBridgeRef } from "@/lib/db/packetRefHelper";
 import { getEmployeeCertifications, EvaluatedCert } from "@/lib/db/operations";
 
-export interface ForkTruckInspectionRecord {
+export interface ForkTruckInspectionRecord extends PacketLinkFields {
   id?: string;
   employee_id: string;
   operator_name: string;
@@ -32,7 +34,7 @@ export const VISUAL_CHECK_ITEMS = [
 export const OPERATIONAL_CHECK_ITEMS = [
   { id: "horn", label: "Horn Audible & Responsive" },
   { id: "brakes", label: "Service Brakes & Foot Switches" },
-  { id: "fluid_leaks", label: "Fluid Leaks (Hydraulic / Battery)" },
+  { id: "fluid_leaks", label: "Free of Fluid Leaks (Hydraulic / Battery)" },
   { id: "chains_cables", label: "Chains & Cables Lubricated / Intact" },
   { id: "steering", label: "Steering Smoothness & Response" },
   { id: "hydraulic_controls", label: "Hydraulic Levers (Lift, Lower, Tilt)" },
@@ -85,7 +87,7 @@ export async function getTodayForkTruckInspections(
 ): Promise<ForkTruckInspectionRecord[]> {
   try {
     // Determine strict client date in YYYY-MM-DD
-    const today = dateStr || new Date().toLocaleDateString("en-CA"); // en-CA gives YYYY-MM-DD
+    const today = dateStr || getSiteDateStr();
 
     const { data, error } = await supabase
       .from("daily_fork_truck_inspections")
@@ -121,6 +123,10 @@ export async function saveForkTruckInspection(
   record: ForkTruckInspectionRecord
 ): Promise<{ success: boolean; error?: string; id?: string }> {
   try {
+    const bridgeRef =
+      record.bridge_ref_number ||
+      (await generateNextBridgeRef(supabase, "daily_fork_truck_inspections", "FL", record.inspection_date));
+
     const payload = {
       employee_id: record.employee_id,
       operator_name: record.operator_name,
@@ -135,6 +141,10 @@ export async function saveForkTruckInspection(
       operator_initials: record.operator_initials.trim().toUpperCase(),
       comments: record.comments || "",
       signed_at: record.signed_at || new Date().toISOString(),
+      jha_id: record.jha_id ?? null,
+      bridge_ref_number: bridgeRef,
+      assignment_status: record.assignment_status || "LINKED",
+      task_note: record.task_note || "",
       updated_at: new Date().toISOString(),
     };
 

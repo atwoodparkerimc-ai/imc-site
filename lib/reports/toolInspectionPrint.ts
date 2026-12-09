@@ -1,3 +1,5 @@
+import { getSiteDateStr } from "@/lib/time/siteTime";
+import { renderDualBrandHeaderRightHtml, DUAL_BRAND_PRINT_CSS } from "@/lib/reports/bridgeBrandPrint";
 // lib/reports/toolInspectionPrint.ts
 import { DailyToolInspectionRecord } from "@/lib/db/operations";
 import { isToolPowered } from "@/lib/data/toolCatalog";
@@ -8,7 +10,7 @@ import { isToolPowered } from "@/lib/data/toolCatalog";
  */
 export function renderToolInspectionHtml(r: DailyToolInspectionRecord): string {
   const tools = r.tools_inspected || [];
-  const signedDate = r.inspection_date || new Date().toISOString().split("T")[0];
+  const signedDate = r.inspection_date || getSiteDateStr(r.location);
   const signedTime = r.signed_at
     ? new Date(r.signed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     : "--";
@@ -22,10 +24,7 @@ export function renderToolInspectionHtml(r: DailyToolInspectionRecord): string {
             <div class="company-name">Interwest Mechanical Contractors</div>
             <div class="company-division">Environmental Health &amp; Safety Division</div>
           </div>
-          <div class="imc-logo">
-            IMC
-            <div class="imc-sub">Safety Compliance</div>
-          </div>
+          ${renderDualBrandHeaderRightHtml()}
         </div>
         <div class="doc-id-title">IMC-SAF-0022 Hand and Power Tool Pre-Use Inspection Checklist</div>
         <div class="doc-meta">
@@ -246,6 +245,7 @@ export const TOOL_INSPECTION_PRINT_CSS = `
     text-transform: uppercase;
     margin-top: 1px;
   }
+  ${DUAL_BRAND_PRINT_CSS}
   .imc-logo {
     font-size: 18pt;
     font-style: italic;

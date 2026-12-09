@@ -1,8 +1,10 @@
-// app/(dashboard)/dashboard/_components/DailyFallProtectionModal.tsx
 "use client";
 
+import { getSiteDateStr } from "@/lib/time/siteTime";
+// app/(dashboard)/dashboard/_components/DailyFallProtectionModal.tsx
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
+import JobPacketSelector, { JobPacketSelection } from "@/app/(dashboard)/dashboard/_components/JobPacketSelector";
 import {
   SRL_CHECK_ITEMS,
   HARNESS_CHECK_ITEMS,
@@ -31,7 +33,7 @@ export default function DailyFallProtectionModal({
   existingRecord = null,
   mode = "create",
 }: DailyFallProtectionModalProps) {
-  const todayStr = new Date().toLocaleDateString("en-CA");
+  const todayStr = getSiteDateStr(location);
   const isReadOnly = mode === "view" && Boolean(existingRecord);
 
   const [equipmentNumber, setEquipmentNumber] = useState("");
@@ -40,6 +42,12 @@ export default function DailyFallProtectionModal({
   const [verifiedNoDefects, setVerifiedNoDefects] = useState(false);
   const [initials, setInitials] = useState("");
   const [comments, setComments] = useState("");
+  const [packetSelection, setPacketSelection] = useState<JobPacketSelection>({
+    isValid: false,
+    jhaId: null,
+    assignmentStatus: "LINKED",
+    taskNote: "",
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -69,6 +77,11 @@ export default function DailyFallProtectionModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isReadOnly) return;
+
+    if (!packetSelection.isValid) {
+      alert("Please select an active signed JHA or enter a Quick Site Task description before submitting.");
+      return;
+    }
 
     if (!equipmentNumber.trim()) {
       alert("Please enter the Lanyard / Harness Unit #.");
@@ -112,6 +125,9 @@ export default function DailyFallProtectionModal({
       verified_no_defects: verifiedNoDefects,
       operator_initials: initials.trim(),
       comments: comments.trim(),
+      jha_id: packetSelection.jhaId,
+      assignment_status: packetSelection.assignmentStatus,
+      task_note: packetSelection.taskNote,
     };
 
     const res = await saveFallProtectionInspection(supabase, record);
@@ -185,6 +201,18 @@ export default function DailyFallProtectionModal({
                 {feedback}
               </div>
             )}
+
+            <JobPacketSelector
+              supabase={supabase}
+              userId={userId}
+              userName={userName}
+              location={location || "Nestle Springville"}
+              isReadOnly={isReadOnly}
+              initialJhaId={existingRecord?.jha_id}
+              initialAssignmentStatus={existingRecord?.assignment_status}
+              initialTaskNote={existingRecord?.task_note}
+              onChange={setPacketSelection}
+            />
 
             {/* Auto-filled Metadata Bar */}
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3.5 rounded-sm bg-[var(--color-brand-bg)] border border-[var(--color-brand-border)]">
@@ -443,7 +471,7 @@ export default function DailyFallProtectionModal({
                   </button>
                   <button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || !packetSelection.isValid}
                     className="px-6 py-2 bg-[var(--color-brand-blue)] hover:bg-white hover:text-black text-white uppercase font-black text-xs rounded-sm cursor-pointer transition-all shadow-md active:scale-[0.98] disabled:opacity-50"
                   >
                     {isSubmitting ? "Verifying..." : "Sign & Record Inspection ↗"}

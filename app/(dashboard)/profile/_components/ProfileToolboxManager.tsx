@@ -1,6 +1,6 @@
-// app/(dashboard)/profile/_components/ProfileToolboxManager.tsx
 "use client";
 
+// app/(dashboard)/profile/_components/ProfileToolboxManager.tsx
 import { useState, useMemo, useEffect } from "react";
 import {
   EmployeeToolboxItem,

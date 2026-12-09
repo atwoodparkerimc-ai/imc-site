@@ -1,6 +1,6 @@
-// app/(dashboard)/manager/page.tsx
 "use client";
 
+// app/(dashboard)/manager/page.tsx
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
@@ -33,12 +33,19 @@ import DailyAuditSheet from "./_components/DailyAuditSheet";
 import HazardControlPanel from "./_components/HazardControlPanel";
 import CrewLocationManager from "./_components/CrewLocationManager";
 import EmployeeCertManager from "./_components/EmployeeCertManager";
+import SubcontractorHostTrainingPanel from "@/components/subcontractors/SubcontractorHostTrainingPanel";
 import AddEmployeeModal from "../dashboard/_components/AddEmployeeModal";
 import AddSubcontractorModal from "./_components/AddSubcontractorModal";
+import AddClientModal from "./_components/AddClientModal";
+import ClientActivityTracker from "./_components/ClientActivityTracker";
 import ManagerBriefingSelector from "./_components/ManagerBriefingSelector";
 import SafetyMeetingComplianceLog, { SafetyBriefingTopic, MeetingCompletionLogEntry } from "./_components/SafetyMeetingComplianceLog";
 import DailyJhaManager from "./_components/DailyJhaManager";
-import AuditFormsManager from "./_components/AuditFormsManager";
+import DocumentsManager from "./_components/DocumentsManager";
+import ManagerMorningReadinessStrip from "./_components/ManagerMorningReadinessStrip";
+import SafetyMeetingsInsightsPanel from "./_components/SafetyMeetingsInsightsPanel";
+import OperatorCertRadarPanel from "./_components/OperatorCertRadarPanel";
+import RewardsPulseStrip from "./_components/RewardsPulseStrip";
 
 const SUPER_ADMIN_EMAIL = "atwoodparkerimc@gmail.com";
 
@@ -204,7 +211,7 @@ export default function ManagerDashboard() {
   const router = useRouter();
   const [supabase] = useState(() => createClient());
 
-  const [activeTab, setActiveTab] = useState<string>("safety"); 
+  const [activeTab, setActiveTab] = useState<string>("documents"); 
   const [userRole, setUserRole] = useState<string>("employee");
   const [employees, setEmployees] = useState<UserProfile[]>([]); 
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]); 
@@ -219,6 +226,7 @@ export default function ManagerDashboard() {
   // Modal Control States
   const [isAddEmployeeOpen, setIsAddEmployeeOpen] = useState<boolean>(false);
   const [isAddSubcontractorOpen, setIsAddSubcontractorOpen] = useState<boolean>(false);
+  const [isAddClientOpen, setIsAddClientOpen] = useState<boolean>(false);
   
   // Database States
   const [rawAwards, setRawAwards] = useState<PointLedgerEntry[]>([]);
@@ -276,7 +284,7 @@ export default function ManagerDashboard() {
         setCurrentUserId(user.id);
         setCurrentUserEmail(user.email || null);
 
-        const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+        const { data: profile } = await supabase.from('profiles').select('*').neq('role', 'client').eq('id', user.id).single();
         setCurrentUserProfile(profile);
 
         const role = profile?.role?.toLowerCase() || 'employee';
@@ -551,7 +559,7 @@ export default function ManagerDashboard() {
       }
     });
 
-    return Object.values(map).sort((a, b) => b.points - a.points).slice(0, 5);
+    return Object.values(map).sort((a, b) => b.points - a.points);
   }, [locationFilteredAwards, awardEligibleEmployees, tfTop]);
 
   const topSafeActReceivedContributors = useMemo(() => {
@@ -574,7 +582,7 @@ export default function ManagerDashboard() {
       }
     });
 
-    return Object.values(map).sort((a, b) => b.points - a.points).slice(0, 5);
+    return Object.values(map).sort((a, b) => b.points - a.points);
   }, [locationFilteredSafeActs, awardEligibleEmployees, tfTop]);
 
   const topSafeActGiftedContributors = useMemo(() => {
@@ -597,7 +605,7 @@ export default function ManagerDashboard() {
       }
     });
 
-    return Object.values(map).sort((a, b) => b.points - a.points).slice(0, 5);
+    return Object.values(map).sort((a, b) => b.points - a.points);
   }, [locationFilteredSafeActs, awardEligibleEmployees, tfTop]);
 
   const complianceData = useMemo(() => {
@@ -663,35 +671,58 @@ export default function ManagerDashboard() {
   const isForeman = userRole === 'foreman';
 
   const visibleTabs = useMemo(() => {
-    let allTabs = [
-      { id: 'safety', label: 'Safety & Hazards' }, 
-      { id: 'jha', label: 'Daily JHA' },
-      { id: 'users', label: 'Manage Users' }, 
-      { id: 'telemetry', label: 'Insights' }, 
-      { id: 'audit_forms', label: 'Audit Forms' },
-      { id: 'inventory', label: 'Prize Inventory' }, 
-      { id: 'fulfillment', label: 'Order Fulfillment' },
-      { id: 'audit', label: 'Daily Roll Call' }
+    // Keep Nestle Gaffney on its existing separate workflow
+    if (isGaffneyLocked) {
+      const gaffneyTabs = [
+        { id: 'safety', label: 'Safety & Hazards' },
+        { id: 'jha', label: 'Daily JHA' },
+        { id: 'users', label: 'Manage Users' },
+        { id: 'telemetry', label: 'Insights' },
+        { id: 'inventory', label: 'Prize Inventory' },
+        { id: 'fulfillment', label: 'Order Fulfillment' },
+        { id: 'audit', label: 'Daily Roll Call' },
+      ];
+      if (isForeman) {
+        return gaffneyTabs.filter(
+          t => t.id === 'jha' || t.id === 'users' || t.id === 'telemetry'
+        );
+      }
+      return gaffneyTabs;
+    }
+
+    // Streamlined 5-Tab Admin/Manager Menu (Springville / Company-Wide)
+    const tabs = [
+      { id: 'documents', label: 'Documents' },
+      { id: 'users', label: 'Manage Users' },
+      { id: 'meetings', label: 'Safety Meetings' },
     ];
 
-    // Remove Audit Forms specifically for Nestle Gaffney
-    if (isGaffneyLocked) {
-      allTabs = allTabs.filter(t => t.id !== 'audit_forms');
+    // Rewards tab hidden for Foremen since they do not have access to Recognition, Fulfillment, or Inventory
+    if (!isForeman) {
+      tabs.push({ id: 'rewards', label: 'Rewards' });
     }
 
-    // Foremen access: Daily JHA, Manage Users, Insights (and Audit Forms for non-Gaffney)
-    if (isForeman) {
-      return allTabs.filter(
-        t => t.id === 'jha' || t.id === 'users' || t.id === 'telemetry' || t.id === 'audit_forms'
-      );
+    // Super-Admin-only tab: Client Activity
+    if (isSuperAdmin) {
+      tabs.push({ id: 'client_activity', label: 'Client Activity' });
     }
-    return allTabs;
-  }, [isForeman, isGaffneyLocked]);
 
-  // Guard against activeTab remaining on audit_forms if Gaffney lock resolves after initial render
+    return tabs;
+  }, [isForeman, isGaffneyLocked, isSuperAdmin]);
+
+  // Keep activeTab aligned with role/location mode
   useEffect(() => {
-    if (isGaffneyLocked && activeTab === 'audit_forms') {
-      setActiveTab(isForeman ? 'jha' : 'safety');
+    if (isGaffneyLocked) {
+      if (['documents', 'meetings', 'rewards', 'audit_forms'].includes(activeTab)) {
+        setActiveTab(isForeman ? 'jha' : 'safety');
+      }
+    } else {
+      if (['safety', 'jha', 'telemetry', 'audit_forms', 'inventory', 'fulfillment', 'audit'].includes(activeTab)) {
+        setActiveTab('documents');
+      }
+      if (isForeman && activeTab === 'rewards') {
+        setActiveTab('documents');
+      }
     }
   }, [isGaffneyLocked, activeTab, isForeman]);
 
@@ -745,6 +776,13 @@ export default function ManagerDashboard() {
                   >
                     + Provision Subcontractor
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsAddClientOpen(true)}
+                    className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 text-amber-300 border border-amber-400/60 font-bold text-xs uppercase tracking-wider hover:bg-amber-400 hover:text-black transition-all cursor-pointer rounded-sm text-center bg-[var(--color-brand-card)] active:scale-[0.98] touch-manipulation focus:outline-none"
+                  >
+                    + Provision Client
+                  </button>
                 </div>
               )}
             </div>
@@ -780,6 +818,14 @@ export default function ManagerDashboard() {
             </div>
           )}
 
+          {!isGaffneyLocked && (
+            <ManagerMorningReadinessStrip
+              supabase={supabase}
+              selectedLocation={effectiveSelectedLocation}
+              onNavigateTab={(tabId, anchorId) => { setActiveTab(tabId); if (anchorId) { setTimeout(() => document.getElementById(anchorId)?.scrollIntoView({ behavior: "smooth", block: "start" }), 120); } }}
+            />
+          )}
+
           {/* SCROLLABLE MOBILE TAB BAR */}
           <div className="flex gap-2 sm:gap-4 pb-px overflow-x-auto -mx-3.5 px-3.5 sm:mx-0 sm:px-0 border-b border-[var(--color-brand-border)] no-scrollbar">
             {visibleTabs.map(tab => (
@@ -799,6 +845,210 @@ export default function ManagerDashboard() {
           </div>
         </motion.header>
 
+        {/* =====================================================================
+            NEW STREAMLINED MENU (SPRINGVILLE / COMPANY-WIDE)
+        ===================================================================== */}
+        {!isGaffneyLocked && (
+          <>
+            {/* TAB 1: DOCUMENTS (Sub-menu layout) */}
+            <div className={activeTab === 'documents' ? 'block print:hidden space-y-4 sm:space-y-6' : 'hidden'}>
+              <DocumentsManager
+                supabase={supabase}
+                currentUserId={currentUserId}
+                currentUserName={currentUserName}
+                selectedLocation={effectiveSelectedLocation}
+                locations={visibleLocations}
+              />
+            </div>
+
+            {/* TAB 2: MANAGE USERS (Block layout: Crew Location -> Employee Training -> Subcontractor Training -> Site Hazard Level) */}
+            <div className={activeTab === 'users' ? 'block print:hidden space-y-4 sm:space-y-6' : 'hidden'}>
+              <OperatorCertRadarPanel
+                  supabase={supabase}
+                  selectedLocation={effectiveSelectedLocation}
+                  onJumpToCertManager={() =>
+                    document.getElementById("employee-cert-section")?.scrollIntoView({ behavior: "smooth", block: "start" })
+                  }
+                />
+
+                <CrewLocationManager
+                supabase={supabase}
+                allUsers={allUsers}
+                locations={visibleLocations}
+                currentUserId={currentUserId}
+                canManageLoans={isSuperAdmin || userRole === 'admin' || userRole === 'superadmin' || userRole === 'manager'}
+                onLocationUpdated={async () => {
+                  const { data: { user } } = await supabase.auth.getUser();
+                  if (user) await fetchMasterData(user.id);
+                }}
+              />
+
+              <div id="employee-cert-section"><EmployeeCertManager
+                supabase={supabase}
+                allUsers={locationFilteredUsers}
+              /></div>
+
+              <div id="subcontractor-training-section"><SubcontractorHostTrainingPanel
+                supabase={supabase}
+                mode="ADMIN"
+                locationFilter={effectiveSelectedLocation}
+                currentUserId={currentUserId}
+                currentUserName={currentUserName}
+              /></div>
+
+              {!isForeman && (
+                <HazardControlPanel
+                  selectedLocation={effectiveSelectedLocation}
+                  locations={visibleLocations}
+                />
+              )}
+            </div>
+
+            {/* TAB 3: SAFETY MEETINGS (Block layout: Site Meeting Control -> Insights [Velocity, Reporting Rhythm, Employee Compliance] -> Meeting Compliance Log) */}
+            {activeTab === 'meetings' && (
+              <div className="block print:hidden space-y-4 sm:space-y-6">
+                {!isForeman && (
+                  <ManagerBriefingSelector
+                    locations={visibleLocations}
+                  />
+                )}
+
+                <VelocityChart
+                  velocityData={velocityData}
+                  tfVelocity={tfVelocity}
+                  setTfVelocity={setTfVelocity}
+                  CustomTooltip={CustomTooltip}
+                  itemVariants={itemVariants}
+                />
+
+                <TelemetryBreakdown
+                  sections={["rhythm"]}
+                  rhythmData={rhythmData}
+                  tfRhythm={tfRhythm}
+                  setTfRhythm={setTfRhythm}
+                  tfCategory={tfCategory}
+                  setTfCategory={setTfCategory}
+                  tfTop={tfTop}
+                  setTfTop={setTfTop}
+                  CustomTooltip={CustomTooltip}
+                  itemVariants={itemVariants}
+                />
+
+                <SafetyMeetingsInsightsPanel
+                  allUsers={locationFilteredUsers}
+                  briefingCompletions={locationFilteredBriefingCompletions}
+                  safeActs={locationFilteredSafeActs}
+                  selectedLocation={effectiveSelectedLocation}
+                />
+
+                <ComplianceTracker
+                  complianceData={complianceData}
+                  allUsers={awardEligibleEmployees}
+                  compUser={compUser}
+                  setCompUser={setCompUser}
+                  tfComp={tfComp}
+                  setTfComp={setTfComp}
+                  CustomTooltip={CustomTooltip}
+                  itemVariants={itemVariants}
+                />
+
+                {!isForeman && (
+                  <SafetyMeetingComplianceLog
+                    briefings={briefingTopics}
+                    completions={locationFilteredBriefingCompletions}
+                    allUsers={locationFilteredUsers as unknown as UserProfileSubset[]}
+                    activeSite={effectiveSelectedLocation}
+                    formatEmployeeName={formatEmployeeName}
+                    itemVariants={itemVariants}
+                  />
+                )}
+              </div>
+            )}
+
+            {/* TAB 4: REWARDS (Managers/Admins only; Block layout: Initiate Recognition -> Order Fulfillment -> Insights [Points Leaders, Safe Acts Audit, Category Dist, Transaction Audit] -> Prize Inventory) */}
+            {!isForeman && activeTab === 'rewards' && (
+              <div className="block print:hidden space-y-4 sm:space-y-6">
+                <RewardsPulseStrip
+                  supabase={supabase}
+                  employees={awardEligibleEmployees}
+                  selectedLocation={effectiveSelectedLocation}
+                />
+
+                <RecognitionForm
+                  employees={awardEligibleEmployees}
+                  onAwardSuccess={async () => {
+                    const { data: { user } } = await supabase.auth.getUser();
+                    if (user) await fetchMasterData(user.id);
+                  }}
+                  itemVariants={itemVariants}
+                />
+
+                <FulfillmentBoard
+                  managers={locationFilteredUsers.filter(u => u.role === 'manager')}
+                  itemVariants={itemVariants}
+                />
+
+                <TelemetryBreakdown
+                  sections={["leaders"]}
+                  topGeneralContributors={topGeneralContributors}
+                  topSafeActReceivedContributors={topSafeActReceivedContributors}
+                  topSafeActGiftedContributors={topSafeActGiftedContributors}
+                  tfTop={tfTop}
+                  setTfTop={setTfTop}
+                  tfCategory={tfCategory}
+                  setTfCategory={setTfCategory}
+                  tfRhythm={tfRhythm}
+                  setTfRhythm={setTfRhythm}
+                  CustomTooltip={CustomTooltip}
+                  itemVariants={itemVariants}
+                />
+
+                <SafeActTracker
+                  sections={["chart"]}
+                  rawSafeActs={locationFilteredSafeActs}
+                  rawAwards={locationFilteredAwards}
+                  allUsers={awardEligibleEmployees}
+                  CustomTooltip={CustomTooltip}
+                  itemVariants={itemVariants}
+                />
+
+                <TelemetryBreakdown
+                  sections={["category"]}
+                  categoryData={categoryData}
+                  tfCategory={tfCategory}
+                  setTfCategory={setTfCategory}
+                  tfRhythm={tfRhythm}
+                  setTfRhythm={setTfRhythm}
+                  tfTop={tfTop}
+                  setTfTop={setTfTop}
+                  CustomTooltip={CustomTooltip}
+                  itemVariants={itemVariants}
+                />
+
+                <SafeActTracker
+                  sections={["log"]}
+                  rawSafeActs={locationFilteredSafeActs}
+                  rawAwards={locationFilteredAwards}
+                  allUsers={awardEligibleEmployees}
+                  CustomTooltip={CustomTooltip}
+                  itemVariants={itemVariants}
+                />
+
+                <PrizeInventory
+                  inventory={inventory}
+                  fetchInventory={fetchInventory}
+                  itemVariants={itemVariants}
+                />
+              </div>
+            )}
+          </>
+        )}
+
+        {/* =====================================================================
+            LEGACY NESTLE GAFFNEY LAYOUT (PRESERVED UNTOUCHED)
+        ===================================================================== */}
+        {isGaffneyLocked && (
+          <>
         {/* TAB 1: SAFETY & HAZARDS CONTROL CENTER (Managers only) */}
         {!isForeman && (
           <div className={activeTab === 'safety' ? 'block print:hidden space-y-4 sm:space-y-6' : 'hidden'}>
@@ -848,11 +1098,23 @@ export default function ManagerDashboard() {
             />
           </div>
 
+          <div className="order-3">
+            <SubcontractorHostTrainingPanel
+              supabase={supabase}
+              mode="ADMIN"
+              locationFilter={effectiveSelectedLocation}
+              currentUserId={currentUserId}
+              currentUserName="IMC Safety Admin"
+            />
+          </div>
+
           <div className="order-1 md:order-2">
             <CrewLocationManager
               supabase={supabase}
               allUsers={isGaffneyLocked ? locationFilteredUsers : allUsers}
               locations={visibleLocations}
+              currentUserId={currentUserId}
+              canManageLoans={isSuperAdmin || userRole === "admin" || userRole === "superadmin" || userRole === "manager"}
               onLocationUpdated={async () => {
                 const { data: { user } } = await supabase.auth.getUser();
                 if (user) await fetchMasterData(user.id);
@@ -926,16 +1188,6 @@ export default function ManagerDashboard() {
           </div>
         )}
 
-        {/* TAB: AUDIT FORMS (Hidden for Nestle Gaffney; active for Springville sites) */}
-        {!isGaffneyLocked && (
-          <div className={activeTab === 'audit_forms' ? 'block print:hidden space-y-4 sm:space-y-6' : 'hidden'}>
-            <AuditFormsManager
-              supabase={supabase}
-              currentUserId={currentUserId}
-              currentUserName={currentUserName}
-            />
-          </div>
-        )}
 
         {/* TAB 4: INVENTORY LOGISTICS HUB (Managers only) */}
         {!isForeman && (
@@ -968,6 +1220,19 @@ export default function ManagerDashboard() {
           </div>
         )}
 
+
+          </>
+        )}
+        {/* TAB 7: SUPER-ADMIN CLIENT ACTIVITY TRACKER */}
+        {isSuperAdmin && (
+          <div className={activeTab === 'client_activity' ? 'block print:hidden' : 'hidden'}>
+            <ClientActivityTracker
+              supabase={supabase}
+              onOpenProvisionModal={() => setIsAddClientOpen(true)}
+            />
+          </div>
+        )}
+
         {/* PROVISION EMPLOYEE MODAL */}
         <AddEmployeeModal
           isOpen={isAddEmployeeOpen}
@@ -989,6 +1254,18 @@ export default function ManagerDashboard() {
             if (user) await fetchMasterData(user.id);
           }}
         />
+
+        {/* PROVISION NESTLE CLIENT MODAL (SUPER ADMIN ONLY) */}
+        {isSuperAdmin && (
+          <AddClientModal
+            isOpen={isAddClientOpen}
+            onClose={() => setIsAddClientOpen(false)}
+            onSuccess={async () => {
+              const { data: { user } } = await supabase.auth.getUser();
+              if (user) await fetchMasterData(user.id);
+            }}
+          />
+        )}
 
       </motion.div>
     </div>

@@ -1,7 +1,9 @@
+import { getSiteDateStr } from "@/lib/time/siteTime";
 // lib/db/fallProtectionOperations.ts
 import { SupabaseClient } from "@supabase/supabase-js";
+import { PacketLinkFields, generateNextBridgeRef } from "@/lib/db/packetRefHelper";
 
-export interface FallProtectionRecord {
+export interface FallProtectionRecord extends PacketLinkFields {
   id?: string;
   employee_id: string;
   employee_name: string;
@@ -45,7 +47,7 @@ export async function getTodayFallProtectionInspections(
   dateStr?: string
 ): Promise<FallProtectionRecord[]> {
   try {
-    const today = dateStr || new Date().toLocaleDateString("en-CA");
+    const today = dateStr || getSiteDateStr();
     const { data, error } = await supabase
       .from("daily_fall_protection_inspections")
       .select("*")
@@ -67,6 +69,10 @@ export async function saveFallProtectionInspection(
   record: FallProtectionRecord
 ): Promise<{ success: boolean; error?: string; id?: string }> {
   try {
+    const bridgeRef =
+      record.bridge_ref_number ||
+      (await generateNextBridgeRef(supabase, "daily_fall_protection_inspections", "FP", record.inspection_date));
+
     const payload = {
       employee_id: record.employee_id,
       employee_name: record.employee_name,
@@ -80,6 +86,10 @@ export async function saveFallProtectionInspection(
       operator_initials: record.operator_initials.trim().toUpperCase(),
       comments: record.comments || "",
       signed_at: record.signed_at || new Date().toISOString(),
+      jha_id: record.jha_id ?? null,
+      bridge_ref_number: bridgeRef,
+      assignment_status: record.assignment_status || "LINKED",
+      task_note: record.task_note || "",
       updated_at: new Date().toISOString(),
     };
 

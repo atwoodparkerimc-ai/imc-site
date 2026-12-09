@@ -1,3 +1,4 @@
+import { getSiteDateStr } from "@/lib/time/siteTime";
 export interface BriefingSection {
   heading: string;
   bullets: string[];
@@ -1866,10 +1867,12 @@ export function getBriefingById(id: string): SafetyBriefing | undefined {
   return SAFETY_BRIEFINGS.find((briefing) => briefing.id === id);
 }
 
-export function getDailyBriefing(): SafetyBriefing {
-  const startOfYear = new Date(new Date().getFullYear(), 0, 1);
-  const diff = Date.now() - startOfYear.getTime();
-  const dayOfYear = Math.floor(diff / (1000 * 60 * 60 * 24));
-  const index = dayOfYear % SAFETY_BRIEFINGS.length;
+export function getDailyBriefing(siteLocation?: string | null): SafetyBriefing {
+  const siteDate = getSiteDateStr(siteLocation);
+  const [y, m, d] = siteDate.split("-").map(Number);
+  const currentUtcNoon = Date.UTC(y, m - 1, d, 12, 0, 0);
+  const startOfYearUtcNoon = Date.UTC(y, 0, 1, 12, 0, 0);
+  const dayOfYear = Math.floor((currentUtcNoon - startOfYearUtcNoon) / 86400000);
+  const index = Math.abs(dayOfYear) % SAFETY_BRIEFINGS.length;
   return SAFETY_BRIEFINGS[index];
 }

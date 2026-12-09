@@ -1,3 +1,4 @@
+import { renderDualBrandHeaderRightHtml, DUAL_BRAND_PRINT_CSS } from "@/lib/reports/bridgeBrandPrint";
 // lib/reports/grinderInspectionPrint.ts
 import { GrinderInspectionWindow, JhaGrinderInspectionRecord } from "@/lib/db/grinderInspectionOperations";
 
@@ -50,10 +51,7 @@ export function renderGrinderHtml(data: PrintJobGrinderPayload | JhaGrinderInspe
               Environmental Health &amp; Safety Division
             </div>
           </div>
-          <div class="imc-logo">
-            IMC
-            <div class="imc-sub">Safety Compliance</div>
-          </div>
+          ${renderDualBrandHeaderRightHtml()}
         </div>
         <div class="doc-id-title">IMC-SAF-0032 Portable Grinder In-Process Monitoring Log</div>
         <div class="doc-meta">
@@ -255,6 +253,7 @@ export const GRINDER_PRINT_CSS = `
     margin: 0;
     color: #0f172a;
   }
+  ${DUAL_BRAND_PRINT_CSS}
   .imc-logo {
     font-size: 20pt;
     font-style: italic;

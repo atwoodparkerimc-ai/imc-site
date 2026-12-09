@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const SUPER_ADMIN_EMAIL = "atwoodparkerimc@gmail.com";
 
-// Explicit paths that are ALWAYS private and require active employee login
+// Explicit paths that are ALWAYS private and require active login
 const PROTECTED_PREFIXES = [
   "/dashboard",
   "/safety",
@@ -13,6 +13,7 @@ const PROTECTED_PREFIXES = [
   "/manager",
   "/profile",
   "/subcontractor",
+  "/client",
 ];
 
 export async function proxy(request: NextRequest) {
@@ -62,7 +63,7 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  // 2. AUTH REDIRECT GUARD: If the user IS logged in and tries to access /login, redirect straight to their dashboard
+  // 2. AUTH REDIRECT GUARD: If the user IS logged in and tries to access /login, redirect straight to their portal
   if (user && pathname === "/login") {
     const { data: profile } = await supabase
       .from("profiles")
@@ -73,6 +74,9 @@ export async function proxy(request: NextRequest) {
     const role = profile?.role?.toString().trim().toLowerCase() || "employee";
     if (role === "subcontractor") {
       return NextResponse.redirect(new URL("/subcontractor", request.url));
+    }
+    if (role === "client") {
+      return NextResponse.redirect(new URL("/client", request.url));
     }
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
@@ -105,12 +109,20 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/subcontractor", request.url));
   }
 
-  // 7. Prevent internal staff from stumbling into the isolated subcontractor route
+  // 7. Client Isolation: Restrict client users strictly to /client
+  if (role === "client" && !pathname.startsWith("/client")) {
+    return NextResponse.redirect(new URL("/client", request.url));
+  }
+
+  // 8. Prevent internal staff from stumbling into isolated subcontractor or client routes
   if (role !== "subcontractor" && pathname.startsWith("/subcontractor")) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
+  if (role !== "client" && pathname.startsWith("/client")) {
+    return NextResponse.redirect(new URL("/dashboard", request.url));
+  }
 
-  // 8. Manager / Operations Portal Gate: Allow Managers, Admins, Superadmins, AND Foremen
+  // 9. Manager / Operations Portal Gate: Allow Managers, Admins, Superadmins, AND Foremen
   if (pathname.startsWith("/manager")) {
     const allowedPortalRoles = ["manager", "admin", "superadmin", "foreman"];
     const hasPortalAccess = isSuperAdmin || allowedPortalRoles.includes(role);

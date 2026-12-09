@@ -1,5 +1,6 @@
 "use client";
 
+import { getSiteDateStr } from "@/lib/time/siteTime";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
@@ -44,7 +45,7 @@ export default function ReportingPage() {
         if (userProfile) {
           setProfile(userProfile);
           
-          const todayDate = new Date().toISOString().split('T')[0];
+          const todayDate = getSiteDateStr();
           if (userProfile.last_safe_act_date === todayDate) {
             setHasCompletedToday(true);
           }

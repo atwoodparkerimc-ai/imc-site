@@ -1,3 +1,5 @@
+import { getSiteDateStr } from "@/lib/time/siteTime";
+import { renderDualBrandHeaderRightHtml, DUAL_BRAND_PRINT_CSS } from "@/lib/reports/bridgeBrandPrint";
 // lib/reports/dailyJhaPrint.ts
 import { DailyJhaRecord, JhaAcknowledgmentRecord } from "@/lib/db/operations";
 
@@ -55,10 +57,7 @@ export function renderJhaHtml(
             <div class="company-name">Interwest Mechanical Contractors</div>
             <div class="company-division">Environmental Health &amp; Safety Division</div>
           </div>
-          <div class="imc-logo">
-            IMC
-            <div class="imc-sub">Safety Compliance</div>
-          </div>
+          ${renderDualBrandHeaderRightHtml()}
         </div>
         <div class="doc-id-title">IMC-SAF-0004 Job Hazard Analysis (JHA) &amp; Pre-Task Safety Plan</div>
         <div class="doc-meta">
@@ -308,6 +307,7 @@ export const JHA_PRINT_CSS = `
     text-transform: uppercase;
     margin-top: 1px;
   }
+  ${DUAL_BRAND_PRINT_CSS}
   .imc-logo {
     font-size: 20pt;
     font-style: italic;
@@ -536,12 +536,12 @@ function triggerIframePrint(sheetsHtml: string) {
 }
 
 export function printSingleJhaReport({ jha, acks, mode }: PrintJhaSingleOptions) {
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = getSiteDateStr(jha.location);
 
   const rosterToPrint =
     mode === "TODAY_ONLY"
       ? acks.filter((a) => {
-          const aDate = a.signed_at ? new Date(a.signed_at).toISOString().split("T")[0] : "";
+          const aDate = a.signed_at ? getSiteDateStr(jha.location, a.signed_at) : "";
           return aDate === todayStr;
         })
       : acks;

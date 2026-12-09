@@ -1,5 +1,6 @@
 "use client";
 
+import { getSiteDateStr, getSiteOffsetDateStr } from "@/lib/time/siteTime";
 import { useState, useEffect, useMemo } from "react";
 import {
   DailyToolInspectionRecord,
@@ -28,20 +29,16 @@ export default function ToolInspectionAuditPanel({
   // Initialize dates based on preset
   useEffect(() => {
     const now = new Date();
-    const endStr = now.toISOString().split("T")[0];
+    const endStr = getSiteDateStr(selectedLocation);
 
     if (preset === "TODAY") {
       setStartDate(endStr);
       setEndDate(endStr);
     } else if (preset === "WEEK") {
-      const past = new Date();
-      past.setDate(now.getDate() - 7);
-      setStartDate(past.toISOString().split("T")[0]);
+      setStartDate(getSiteOffsetDateStr(-7, selectedLocation));
       setEndDate(endStr);
     } else if (preset === "MONTH") {
-      const past = new Date();
-      past.setDate(now.getDate() - 30);
-      setStartDate(past.toISOString().split("T")[0]);
+      setStartDate(getSiteOffsetDateStr(-30, selectedLocation));
       setEndDate(endStr);
     }
   }, [preset]);

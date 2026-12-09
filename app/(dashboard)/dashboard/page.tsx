@@ -1,6 +1,7 @@
-// app/(dashboard)/dashboard/page.tsx
 "use client";
 
+import { getSiteDateStr } from "@/lib/time/siteTime";
+// app/(dashboard)/dashboard/page.tsx
 import { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -246,9 +247,9 @@ export default function DashboardPage() {
 
         if (siteOverrideId) {
           const customBriefing = getBriefingById(siteOverrideId);
-          setDailyBriefing(customBriefing || getDailyBriefing());
+          setDailyBriefing(customBriefing || getDailyBriefing(userProfile?.location));
         } else {
-          setDailyBriefing(getDailyBriefing());
+          setDailyBriefing(getDailyBriefing(userProfile?.location));
         }
 
         setYesterdayHazards(siteHazardScore);
@@ -349,7 +350,7 @@ export default function DashboardPage() {
     );
   }
 
-  const todayDate = new Date().toISOString().split('T')[0];
+  const todayDate = getSiteDateStr(profile?.location);
   const isSafetyComplete = profile?.last_safety_check === todayDate;
   const isReportingComplete = profile?.last_safe_act_date === todayDate;
   const assignedLocationDisplay = (profile?.location || DEFAULT_LOCATION).toUpperCase();

@@ -39,6 +39,7 @@ interface TelemetryBreakdownProps {
   setTfTop: (tf: string) => void;
   CustomTooltip: React.ComponentType<any>;
   itemVariants: Variants;
+  sections?: ("category" | "rhythm" | "leaders")[];
 }
 
 // Tactical Hex Palette for SVG sector fills
@@ -79,10 +80,15 @@ export default function TelemetryBreakdown({
   tfTop,
   setTfTop,
   CustomTooltip,
-  itemVariants
+  itemVariants,
+  sections = ["category", "rhythm", "leaders"]
 }: TelemetryBreakdownProps) {
+  const showCategory = sections.includes("category");
+  const showRhythm = sections.includes("rhythm");
+  const showLeaders = sections.includes("leaders");
 
   const [leaderboardMode, setLeaderboardMode] = useState<LeaderboardMode>("GENERAL");
+  const [isLeaderboardExpanded, setIsLeaderboardExpanded] = useState<boolean>(false);
 
   const totalCategoryVolume = useMemo(() => {
     return (categoryData || []).reduce((acc, curr) => acc + (curr?.value || 0), 0);
@@ -106,12 +112,19 @@ export default function TelemetryBreakdown({
     return topGeneralContributors || [];
   }, [leaderboardMode, topGeneralContributors, topSafeActReceivedContributors, topSafeActGiftedContributors]);
 
+  const visibleLeaderboardData = useMemo(() => {
+    if (isLeaderboardExpanded) return activeLeaderboardData;
+    return activeLeaderboardData.slice(0, 5);
+  }, [activeLeaderboardData, isLeaderboardExpanded]);
+
   return (
     <div className="space-y-6 mb-6 font-mono text-slate-100 select-none">
       
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      {(showCategory || showRhythm) && (
+      <div className={`grid grid-cols-1 ${showCategory && showRhythm ? "md:grid-cols-2" : ""} gap-6`}>
         
         {/* Category Distribution Module */}
+        {showCategory && (
         <motion.div 
           variants={itemVariants} 
           className="border p-4 sm:p-6 shadow-2xl flex flex-col relative overflow-hidden group rounded-sm bg-[var(--color-brand-card)] border-[var(--color-brand-border)]"
@@ -210,7 +223,10 @@ export default function TelemetryBreakdown({
           </div>
         </motion.div>
 
+        )}
+
         {/* Reporting Rhythm Module */}
+        {showRhythm && (
         <motion.div 
           variants={itemVariants} 
           className="border p-4 sm:p-6 shadow-2xl flex flex-col relative overflow-hidden group rounded-sm bg-[var(--color-brand-card)] border-[var(--color-brand-border)]"
@@ -320,9 +336,12 @@ export default function TelemetryBreakdown({
             )}
           </div>
         </motion.div>
+        )}
       </div>
+      )}
 
       {/* Multi-Mode Leaderboard Box */}
+      {showLeaders && (
       <motion.div 
         variants={itemVariants} 
         className="border p-4 sm:p-6 shadow-2xl flex flex-col relative overflow-hidden group rounded-sm bg-[var(--color-brand-card)] border-[var(--color-brand-border)]"
@@ -348,7 +367,7 @@ export default function TelemetryBreakdown({
             <div className="relative w-full sm:w-auto">
               <select
                 value={leaderboardMode}
-                onChange={(e) => setLeaderboardMode(e.target.value as LeaderboardMode)}
+                onChange={(e) => { setLeaderboardMode(e.target.value as LeaderboardMode); setIsLeaderboardExpanded(false); }}
                 className="w-full sm:w-auto min-h-[44px] py-2 px-3 pr-8 text-xs font-bold uppercase text-slate-100 outline-none cursor-pointer appearance-none rounded-sm border bg-[var(--color-brand-bg)] border-[var(--color-brand-border)] focus:border-[var(--color-brand-blue)] transition-all touch-manipulation"
               >
                 <option value="GENERAL" className="bg-[var(--color-brand-card)] text-white">ALL POINTS LEADERS</option>
@@ -381,9 +400,9 @@ export default function TelemetryBreakdown({
           </div>
         </div>
         
-        <div className="flex-1 flex flex-col gap-2.5">
-          {activeLeaderboardData.length > 0 ? (
-            activeLeaderboardData.map((user, i) => (
+        <div className={`flex-1 flex flex-col gap-2.5 ${isLeaderboardExpanded ? "max-h-[540px] overflow-y-auto pr-1" : ""}`}>
+          {visibleLeaderboardData.length > 0 ? (
+            visibleLeaderboardData.map((user, i) => (
               <div 
                 key={`leaderboard-${i}`} 
                 className="flex items-center justify-between p-3 border transition-colors duration-150 rounded-sm bg-[var(--color-brand-bg)] border-[var(--color-brand-border)] hover:border-[var(--color-brand-blue)]/50"
@@ -414,7 +433,30 @@ export default function TelemetryBreakdown({
             </div>
           )}
         </div>
+
+        {activeLeaderboardData.length > 5 && (
+          <button
+            type="button"
+            onClick={() => setIsLeaderboardExpanded((prev) => !prev)}
+            className="mt-4 w-full py-2.5 px-4 text-xs font-black uppercase tracking-widest rounded-sm border border-[var(--color-brand-border)] bg-[var(--color-brand-bg)] hover:border-[var(--color-brand-blue)] text-slate-200 hover:text-white transition-all cursor-pointer flex items-center justify-center gap-2"
+          >
+            {isLeaderboardExpanded ? (
+              <>
+                <span>SHOW TOP 5 ONLY</span>
+                <span className="text-[var(--color-brand-blue)]">↑</span>
+              </>
+            ) : (
+              <>
+                <span>
+                  SHOW ALL {activeLeaderboardData.length} LEADERS (+{activeLeaderboardData.length - 5} MORE)
+                </span>
+                <span className="text-[var(--color-brand-blue)]">↓</span>
+              </>
+            )}
+          </button>
+        )}
       </motion.div>
+      )}
       
     </div>
   );

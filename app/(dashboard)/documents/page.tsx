@@ -1,6 +1,7 @@
-// app/(dashboard)/documents/page.tsx
 "use client";
 
+import { getSiteDateStr, formatSiteDate } from "@/lib/time/siteTime";
+// app/(dashboard)/documents/page.tsx
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
@@ -95,7 +96,7 @@ export default function DocumentsPage() {
   const [ladderModalMode, setLadderModalMode] = useState<"create" | "view">("create");
 
   const currentMonth = useMemo(() => getCurrentMonthTapeColor(), []);
-  const todayDateStr = useMemo(() => new Date().toLocaleDateString("en-CA"), []);
+  const todayDateStr = useMemo(() => getSiteDateStr(userProfile?.location), [userProfile?.location]);
 
   const loadDailyPermits = useCallback(async (userId: string, loc: string) => {
     if (isNestleSpringville(loc)) {
@@ -217,7 +218,7 @@ export default function DocumentsPage() {
               Safety Documents &amp; Field Hub
             </h1>
             <p className="text-slate-400 text-xs font-bold uppercase tracking-wider mt-0.5">
-              Site: <span className="text-white">{assignedSite}</span> • Shift: {new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}
+              Site: <span className="text-white">{assignedSite}</span> • Shift: {formatSiteDate(new Date(), assignedSite, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })}
             </p>
           </div>
 

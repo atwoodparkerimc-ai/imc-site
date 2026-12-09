@@ -1,3 +1,4 @@
+import { renderDualBrandHeaderRightHtml, DUAL_BRAND_PRINT_CSS } from "@/lib/reports/bridgeBrandPrint";
 // lib/reports/dailySafetyCheckPrint.ts
 import {
   SafetyCheckSheetRecord,
@@ -47,10 +48,7 @@ export function renderSafetyCheckHtml(
             <div class="company-name">Interwest Mechanical Contractors</div>
             <div class="company-division">Environmental Health &amp; Safety Division</div>
           </div>
-          <div class="imc-logo">
-            IMC
-            <div class="imc-sub">Safety Compliance</div>
-          </div>
+          ${renderDualBrandHeaderRightHtml()}
         </div>
         <div class="doc-id-title">IMC-SAF-0028 Daily Personnel Safety Checks &amp; Shift Monitoring Roster</div>
         <div class="doc-meta">
@@ -265,6 +263,7 @@ export const SAFETY_CHECK_PRINT_CSS = `
     text-transform: uppercase;
     margin-top: 1px;
   }
+  ${DUAL_BRAND_PRINT_CSS}
   .imc-logo {
     font-size: 18pt;
     font-style: italic;

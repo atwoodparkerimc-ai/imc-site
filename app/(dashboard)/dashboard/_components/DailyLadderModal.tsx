@@ -1,8 +1,10 @@
-// app/(dashboard)/dashboard/_components/DailyLadderModal.tsx
 "use client";
 
+import { getSiteDateStr } from "@/lib/time/siteTime";
+// app/(dashboard)/dashboard/_components/DailyLadderModal.tsx
 import { useState, useEffect, useMemo } from "react";
 import { motion } from "framer-motion";
+import JobPacketSelector, { JobPacketSelection } from "@/app/(dashboard)/dashboard/_components/JobPacketSelector";
 import {
   LADDER_GENERAL_ITEMS,
   STEP_LADDER_ITEMS,
@@ -33,7 +35,7 @@ export default function DailyLadderModal({
   existingRecord = null,
   mode = "create",
 }: DailyLadderModalProps) {
-  const todayStr = new Date().toLocaleDateString("en-CA");
+  const todayStr = getSiteDateStr(location);
   const isReadOnly = mode === "view" && Boolean(existingRecord);
 
   // Work Area & Ladder Identification
@@ -54,6 +56,12 @@ export default function DailyLadderModal({
   const [verifiedSafe, setVerifiedSafe] = useState(false);
   const [initials, setInitials] = useState("");
   const [comments, setComments] = useState("");
+  const [packetSelection, setPacketSelection] = useState<JobPacketSelection>({
+    isValid: false,
+    jhaId: null,
+    assignmentStatus: "LINKED",
+    taskNote: "",
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -115,6 +123,11 @@ export default function DailyLadderModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isReadOnly) return;
+
+    if (!packetSelection.isValid) {
+      alert("Please select an active signed JHA or enter a Quick Site Task description before submitting.");
+      return;
+    }
 
     if (!workArea.trim()) {
       alert("Please enter the specific Work Area (e.g. Line 4 Dry Storage, Mezzanine Tank 2).");
@@ -183,6 +196,9 @@ export default function DailyLadderModal({
       verified_safe: verifiedSafe,
       operator_initials: initials.trim(),
       comments: comments.trim(),
+      jha_id: packetSelection.jhaId,
+      assignment_status: packetSelection.assignmentStatus,
+      task_note: packetSelection.taskNote,
     };
 
     const res = await saveLadderInspection(supabase, record);
@@ -256,6 +272,18 @@ export default function DailyLadderModal({
                 {feedback}
               </div>
             )}
+
+            <JobPacketSelector
+              supabase={supabase}
+              userId={userId}
+              userName={userName}
+              location={location || "Nestle Springville"}
+              isReadOnly={isReadOnly}
+              initialJhaId={existingRecord?.jha_id}
+              initialAssignmentStatus={existingRecord?.assignment_status}
+              initialTaskNote={existingRecord?.task_note}
+              onChange={setPacketSelection}
+            />
 
             {/* Auto-filled Metadata Bar & Work Area Input */}
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3.5 rounded-sm bg-[var(--color-brand-bg)] border border-[var(--color-brand-border)]">
@@ -721,7 +749,7 @@ export default function DailyLadderModal({
                   </button>
                   <button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || !packetSelection.isValid}
                     className="px-6 py-2 bg-[var(--color-brand-blue)] hover:bg-white hover:text-black text-white uppercase font-black text-xs rounded-sm cursor-pointer transition-all shadow-md active:scale-[0.98] disabled:opacity-50"
                   >
                     {isSubmitting ? "Verifying..." : "Sign & Record Inspection ↗"}

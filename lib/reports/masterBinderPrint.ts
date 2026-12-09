@@ -1,7 +1,8 @@
+import { formatSiteDateTime, formatSiteDate } from "@/lib/time/siteTime";
 // lib/reports/masterBinderPrint.ts
-
+import { renderDualBrandHeaderRightHtml, DUAL_BRAND_PRINT_CSS } from "@/lib/reports/bridgeBrandPrint";
 import { PDFDocument } from "pdf-lib";
-import { DailyJhaRecord, JhaAcknowledgmentRecord } from "@/lib/db/operations";
+import { DailyJhaRecord, JhaAcknowledgmentRecord, DailyToolInspectionRecord } from "@/lib/db/operations";
 import { SafetyCheckSheetRecord } from "@/lib/db/dailySafetyCheckOperations";
 import { BoomLiftInspectionRecord } from "@/lib/db/boomLiftOperations";
 import { ScissorLiftInspectionRecord } from "@/lib/db/scissorLiftOperations";
@@ -9,7 +10,6 @@ import { ForkTruckInspectionRecord } from "@/lib/db/forkTruckOperations";
 import { LadderInspectionRecord } from "@/lib/db/ladderOperations";
 import { FallProtectionRecord } from "@/lib/db/fallProtectionOperations";
 import { JhaGrinderInspectionRecord } from "@/lib/db/grinderInspectionOperations";
-import { DailyToolInspectionRecord } from "@/lib/db/operations";
 import { RiskPredictionAuditRecord } from "@/lib/db/riskPredictionOperations";
 
 // 100% UNIFIED IMPORTS FROM REAL SOURCE FILES
@@ -26,6 +26,12 @@ import { renderRiskPredictionHtml, RISK_PREDICTION_PRINT_CSS } from "@/lib/repor
 
 export type JhaSignatureScope = "WINDOW" | "DAILY" | "ALL_TIME";
 
+export interface BinderCompileProgress {
+  percent: number;
+  stage: string;
+  detail: string;
+}
+
 export interface MasterBinderPayload {
   location: string;
   startDate: string;
@@ -33,6 +39,7 @@ export interface MasterBinderPayload {
   compilingManager: string;
   selectedFormTypes: string[];
   jhaSignatureScope?: JhaSignatureScope;
+  onProgress?: (progress: BinderCompileProgress) => void;
   records: {
     safetyChecks?: SafetyCheckSheetRecord[];
     jhas?: { jha: DailyJhaRecord; acks: JhaAcknowledgmentRecord[] }[];
@@ -47,25 +54,23 @@ export interface MasterBinderPayload {
   };
 }
 
-export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
+interface CompiledBinderSections {
+  documentHtmlList: string[];
+  tocEntries: { section: string; count: number; dateRange: string }[];
+  totalRecords: number;
+}
+
+function compileDocumentSections(payload: MasterBinderPayload): CompiledBinderSections {
   const {
-    location,
     startDate,
     endDate,
-    compilingManager,
     selectedFormTypes,
     records,
     jhaSignatureScope = "WINDOW",
   } = payload;
 
-  const htmlDocuments: string[] = [];
+  const documentHtmlList: string[] = [];
   const tocEntries: { section: string; count: number; dateRange: string }[] = [];
-
-  const wrapHtml = (bodyContent: string) => `
-    <div class="document-section">
-      ${bodyContent}
-    </div>
-  `;
 
   // --- 1. JHA CONSOLIDATED (WEEKLY TURNOVER WINDOW OR ALL-TIME) ---
   let jhasCount = 0;
@@ -92,7 +97,7 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
               ? `Weekly Turnover Audit (${startDate} to ${endDate})`
               : "Cumulative Project Life";
 
-          htmlDocuments.push(renderJhaHtml(jha, filteredAcks, scopeLabel));
+          documentHtmlList.push(renderJhaHtml(jha, filteredAcks, scopeLabel));
           jhasCount++;
         }
       });
@@ -147,7 +152,7 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
           (a) => a.signed_at && a.signed_at.split("T")[0] === date
         );
         const finalAcks = dayAcks.length > 0 ? dayAcks : acks;
-        htmlDocuments.push(renderJhaHtml(jha, finalAcks, `Daily Docket: ${date}`));
+        documentHtmlList.push(renderJhaHtml(jha, finalAcks, `Daily Docket: ${date}`));
         jhasCount++;
       });
     }
@@ -155,7 +160,7 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
     if (selectedFormTypes.includes("safety_checks")) {
       const match = (records.safetyChecks || []).filter((r) => r.check_date === date);
       match.forEach((sheet) => {
-        htmlDocuments.push(renderSafetyCheckHtml(sheet));
+        documentHtmlList.push(renderSafetyCheckHtml(sheet));
         safetyChecksCount++;
       });
     }
@@ -163,7 +168,7 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
     if (selectedFormTypes.includes("tool_checks")) {
       const match = (records.toolChecks || []).filter((r) => r.inspection_date === date);
       match.forEach((tool: DailyToolInspectionRecord) => {
-        htmlDocuments.push(renderToolInspectionHtml(tool));
+        documentHtmlList.push(renderToolInspectionHtml(tool));
         toolChecksCount++;
       });
     }
@@ -171,7 +176,7 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
     if (selectedFormTypes.includes("grinders")) {
       const match = (records.grinders || []).filter((r) => r.inspection_date === date);
       match.forEach((g) => {
-        htmlDocuments.push(renderGrinderHtml(g));
+        documentHtmlList.push(renderGrinderHtml(g));
         grindersCount++;
       });
     }
@@ -179,7 +184,7 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
     if (selectedFormTypes.includes("forklifts")) {
       const match = (records.forklifts || []).filter((r) => r.inspection_date === date);
       match.forEach((f) => {
-        htmlDocuments.push(renderForkliftHtml(f));
+        documentHtmlList.push(renderForkliftHtml(f));
         forkliftsCount++;
       });
     }
@@ -187,7 +192,7 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
     if (selectedFormTypes.includes("scissor_lifts")) {
       const match = (records.scissorLifts || []).filter((r) => r.inspection_date === date);
       match.forEach((s) => {
-        htmlDocuments.push(renderScissorLiftHtml(s));
+        documentHtmlList.push(renderScissorLiftHtml(s));
         scissorLiftsCount++;
       });
     }
@@ -195,7 +200,7 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
     if (selectedFormTypes.includes("boom_lifts")) {
       const match = (records.boomLifts || []).filter((r) => r.inspection_date === date);
       match.forEach((b) => {
-        htmlDocuments.push(renderBoomLiftHtml(b));
+        documentHtmlList.push(renderBoomLiftHtml(b));
         boomLiftsCount++;
       });
     }
@@ -203,7 +208,7 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
     if (selectedFormTypes.includes("ladders")) {
       const match = (records.ladders || []).filter((r) => r.inspection_date === date);
       match.forEach((l) => {
-        htmlDocuments.push(renderLadderHtml(l));
+        documentHtmlList.push(renderLadderHtml(l));
         laddersCount++;
       });
     }
@@ -211,7 +216,7 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
     if (selectedFormTypes.includes("fall_protection")) {
       const match = (records.fallProtections || []).filter((r) => r.inspection_date === date);
       match.forEach((fp) => {
-        htmlDocuments.push(renderFallProtectionHtml(fp));
+        documentHtmlList.push(renderFallProtectionHtml(fp));
         fallProtectionsCount++;
       });
     }
@@ -219,7 +224,7 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
     if (selectedFormTypes.includes("risk_predictions")) {
       const match = (records.riskPredictions || []).filter((r) => r.audit_date === date);
       match.forEach((rp) => {
-        htmlDocuments.push(renderRiskPredictionHtml(rp));
+        documentHtmlList.push(renderRiskPredictionHtml(rp));
         riskPredictionsCount++;
       });
     }
@@ -256,7 +261,29 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
     tocEntries.push({ section: "Risk Prediction Paperwork Quality Audits", count: riskPredictionsCount, dateRange: `${startDate} to ${endDate}` });
   }
 
-  const coverSheetHtml = `
+  const totalRecords =
+    jhasCount +
+    safetyChecksCount +
+    toolChecksCount +
+    laddersCount +
+    fallProtectionsCount +
+    forkliftsCount +
+    scissorLiftsCount +
+    boomLiftsCount +
+    grindersCount +
+    riskPredictionsCount;
+
+  return { documentHtmlList, tocEntries, totalRecords };
+}
+
+function buildCoverSheetInnerHtml(
+  payload: MasterBinderPayload,
+  tocEntries: { section: string; count: number; dateRange: string }[],
+  totalRecords: number
+): string {
+  const { location, startDate, endDate, compilingManager } = payload;
+
+  return `
     <div class="document-container" style="page-break-before: avoid; break-before: auto;">
       <div class="doc-header-box" style="margin-bottom: 12px; padding: 12px 16px;">
         <div class="header-top">
@@ -266,10 +293,7 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
               Environmental Health &amp; Safety Division
             </div>
           </div>
-          <div class="imc-logo" style="font-size: 26pt;">
-            IMC
-            <div class="imc-sub" style="font-size: 7.5pt;">Safety Compliance</div>
-          </div>
+          ${renderDualBrandHeaderRightHtml()}
         </div>
         <div class="doc-id-title" style="font-size: 12pt; margin-top: 6px;">Master Safety Compliance Audit Binder</div>
         <div class="doc-meta" style="font-size: 8pt;">
@@ -296,35 +320,24 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
         </div>
         <div class="info-cell">
           <span class="info-label">Generated Timestamp</span>
-          <span class="info-value">${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+          <span class="info-value">${formatSiteDateTime(new Date())}</span>
         </div>
         <div class="info-cell">
           <span class="info-label">Total Verified Records</span>
-          <span class="info-value" style="color: #065f46;">${
-            jhasCount +
-            safetyChecksCount +
-            toolChecksCount +
-            laddersCount +
-            fallProtectionsCount +
-            forkliftsCount +
-            scissorLiftsCount +
-            boomLiftsCount +
-            grindersCount +
-            riskPredictionsCount
-          } ITEMS COMPILED</span>
+          <span class="info-value" style="color: #065f46;">${totalRecords} ITEMS COMPILED</span>
         </div>
       </div>
 
       <div style="border: 1.5px solid #000; padding: 10px 14px; background: #fafafa; margin-bottom: 12px;">
         <div style="font-size: 9.5pt; font-weight: 900; text-transform: uppercase; border-bottom: 2px solid #000; padding-bottom: 4px; margin-bottom: 8px; display: flex; justify-content: space-between;">
-          <span>Binder Table of Contents</span>
+          <span>Binder Contents Breakdown</span>
           <span style="font-size: 7.5pt; color: #64748b;">ACTIVE VERIFIED FORMS ONLY</span>
         </div>
 
         <table style="width: 100%; border-collapse: collapse; font-size: 8pt;">
           <thead>
             <tr style="border-bottom: 1.5px solid #000; background: #e2e8f0;">
-              <th style="padding: 5px; text-align: left;">Section / Document Title</th>
+              <th style="padding: 5px; text-align: left;">Section / Form Category</th>
               <th style="padding: 5px; text-align: center;">Audit Date Window</th>
               <th style="padding: 5px; text-align: right;">Compiled Count</th>
             </tr>
@@ -338,7 +351,7 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
                 <tr style="border-bottom: 1px solid #cbd5e1;">
                   <td style="padding: 6px; font-weight: 700; text-transform: uppercase;">${idx + 1}. ${entry.section}</td>
                   <td style="padding: 6px; text-align: center; font-family: monospace;">${entry.dateRange}</td>
-                  <td style="padding: 6px; text-align: right; font-weight: 900; color: #065f46;">${entry.count} Records</td>
+                  <td style="padding: 6px; text-align: right; font-weight: 900; color: #065f46;">${entry.count} ${entry.count === 1 ? "Record" : "Records"}</td>
                 </tr>
               `
                     )
@@ -346,6 +359,16 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
                 : `<tr><td colspan="3" style="text-align: center; padding: 14px; color: #64748b;">[ No matching records found for the selected dates and forms ]</td></tr>`
             }
           </tbody>
+          ${
+            tocEntries.length > 0
+              ? `<tfoot>
+                  <tr style="border-top: 1.5px solid #000; background: #f1f5f9;">
+                    <td colspan="2" style="padding: 6px; font-weight: 900; text-transform: uppercase;">Total Verified Documents Included in Packet</td>
+                    <td style="padding: 6px; text-align: right; font-weight: 900; color: #0f172a;">${totalRecords} Total</td>
+                  </tr>
+                </tfoot>`
+              : ""
+          }
         </table>
       </div>
 
@@ -359,7 +382,7 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
               <strong>Certified Safety Administrator:</strong> ${compilingManager.toUpperCase()}
             </div>
             <div>
-              <strong>Date Certified:</strong> ${new Date().toLocaleDateString()}
+              <strong>Date Certified:</strong> ${formatSiteDate(new Date())}
             </div>
             <div style="text-align: right;">
               <strong>Audit State:</strong> <span style="color: #065f46; font-weight: 800;">OFFICIAL BINDER AUDITED</span>
@@ -372,6 +395,25 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
       </div>
     </div>
   `;
+}
+
+const ALL_BINDER_STYLES = `
+  ${DUAL_BRAND_PRINT_CSS}
+  ${TOOL_INSPECTION_PRINT_CSS}
+  ${JHA_PRINT_CSS}
+  ${SAFETY_CHECK_PRINT_CSS}
+  ${BOOM_LIFT_PRINT_CSS}
+  ${SCISSOR_LIFT_PRINT_CSS}
+  ${FORK_TRUCK_PRINT_CSS}
+  ${FALL_PROTECTION_PRINT_CSS}
+  ${GRINDER_PRINT_CSS}
+  ${LADDER_PRINT_CSS}
+  ${RISK_PREDICTION_PRINT_CSS}
+`;
+
+export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
+  const { documentHtmlList, tocEntries, totalRecords } = compileDocumentSections(payload);
+  const coverSheetHtml = buildCoverSheetInnerHtml(payload, tocEntries, totalRecords);
 
   return `
     <!DOCTYPE html>
@@ -415,38 +457,28 @@ export function buildMasterBinderHtml(payload: MasterBinderPayload): string {
             break-inside: avoid;
             page-break-inside: avoid;
           }
-          ${TOOL_INSPECTION_PRINT_CSS}
-          ${JHA_PRINT_CSS}
-          ${SAFETY_CHECK_PRINT_CSS}
-          ${BOOM_LIFT_PRINT_CSS}
-          ${SCISSOR_LIFT_PRINT_CSS}
-          ${FORK_TRUCK_PRINT_CSS}
-          ${FALL_PROTECTION_PRINT_CSS}
-          ${GRINDER_PRINT_CSS}
-          ${LADDER_PRINT_CSS}
-          ${RISK_PREDICTION_PRINT_CSS}
+          ${ALL_BINDER_STYLES}
         </style>
       </head>
       <body>
         ${coverSheetHtml}
-        ${htmlDocuments.map((doc) => wrapHtml(doc)).join("")}
+        ${documentHtmlList.map((doc) => `<div class="document-section">${doc}</div>`).join("")}
       </body>
     </html>
   `;
 }
 
-export async function printMasterComplianceBinder(payload: MasterBinderPayload) {
-  const {
-    location,
-    startDate,
-    endDate,
-    compilingManager,
-    selectedFormTypes,
-    records,
-    jhaSignatureScope = "WINDOW",
-  } = payload;
+export async function printMasterComplianceBinder(payload: MasterBinderPayload): Promise<number> {
+  const { location, startDate, endDate, onProgress } = payload;
 
-  const htmlDocuments: string[] = [];
+  onProgress?.({
+    percent: 5,
+    stage: "Preparing Binder Cover & Contents",
+    detail: "Organizing selected records and building cover sheet breakdown...",
+  });
+
+  const { documentHtmlList, tocEntries, totalRecords } = compileDocumentSections(payload);
+  const coverSheetHtml = buildCoverSheetInnerHtml(payload, tocEntries, totalRecords);
 
   const wrapDocumentHtml = (bodyContent: string) => `
     <!DOCTYPE html>
@@ -486,16 +518,7 @@ export async function printMasterComplianceBinder(payload: MasterBinderPayload) 
             break-inside: avoid;
             page-break-inside: avoid;
           }
-          ${TOOL_INSPECTION_PRINT_CSS}
-          ${JHA_PRINT_CSS}
-          ${SAFETY_CHECK_PRINT_CSS}
-          ${BOOM_LIFT_PRINT_CSS}
-          ${SCISSOR_LIFT_PRINT_CSS}
-          ${FORK_TRUCK_PRINT_CSS}
-          ${FALL_PROTECTION_PRINT_CSS}
-          ${GRINDER_PRINT_CSS}
-          ${LADDER_PRINT_CSS}
-          ${RISK_PREDICTION_PRINT_CSS}
+          ${ALL_BINDER_STYLES}
         </style>
       </head>
       <body>
@@ -504,221 +527,30 @@ export async function printMasterComplianceBinder(payload: MasterBinderPayload) 
     </html>
   `;
 
-  // Cover Sheet
-  const coverSheetHtml = `
-    <div class="document-container" style="page-break-before: avoid; break-before: auto;">
-      <div class="doc-header-box" style="margin-bottom: 12px; padding: 12px 16px;">
-        <div class="header-top">
-          <div>
-            <div class="company-name" style="font-size: 15pt;">Interwest Mechanical Contractors</div>
-            <div style="font-size: 8.5pt; font-weight: 700; color: #475569; text-transform: uppercase; margin-top: 2px;">
-              Environmental Health &amp; Safety Division
-            </div>
-          </div>
-          <div class="imc-logo" style="font-size: 26pt;">
-            IMC
-            <div class="imc-sub" style="font-size: 7.5pt;">Safety Compliance</div>
-          </div>
-        </div>
-        <div class="doc-id-title" style="font-size: 12pt; margin-top: 6px;">Master Safety Compliance Audit Binder</div>
-        <div class="doc-meta" style="font-size: 8pt;">
-          Official Regulatory Ledger &nbsp;|&nbsp; <strong>UNCONTROLLED IF PRINTED</strong>
-        </div>
-      </div>
+  const htmlDocuments: string[] = [
+    wrapDocumentHtml(coverSheetHtml),
+    ...documentHtmlList.map((doc) => wrapDocumentHtml(doc)),
+  ];
 
-      <div class="audit-info-bar" style="padding: 8px 12px; font-size: 8.5pt; gap: 6px 12px; margin-bottom: 12px;">
-        <div class="info-cell" style="grid-column: span 2;">
-          <span class="info-label">Assigned Worksite / Facility</span>
-          <span class="info-value" style="font-size: 9.5pt;">${location.toUpperCase()}</span>
-        </div>
-        <div class="info-cell">
-          <span class="info-label">Audit Window</span>
-          <span class="info-value">${startDate} to ${endDate}</span>
-        </div>
-        <div class="info-cell">
-          <span class="info-label">Sorting Sequence</span>
-          <span class="info-value">WEEKLY DOSSIER / CHRONOLOGICAL</span>
-        </div>
-        <div class="info-cell" style="grid-column: span 2;">
-          <span class="info-label">Compiling Safety Lead / Manager</span>
-          <span class="info-value" style="color: #0369a1;">${compilingManager.toUpperCase()}</span>
-        </div>
-        <div class="info-cell">
-          <span class="info-label">Generated Timestamp</span>
-          <span class="info-value">${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-        </div>
-      </div>
-
-      <div class="signoff-wrapper">
-        <div class="signoff-box">
-          <div class="attestation-statement">
-            I hereby certify as designated Safety Administrator that the compliance records compiled within this binder represent true, unaltered field documentation executed by Interwest Mechanical Contractors craft personnel.
-          </div>
-          <div class="signature-grid">
-            <div>
-              <strong>Certified Safety Administrator:</strong> ${compilingManager.toUpperCase()}
-            </div>
-            <div>
-              <strong>Date Certified:</strong> ${new Date().toLocaleDateString()}
-            </div>
-            <div style="text-align: right;">
-              <strong>Audit State:</strong> <span style="color: #065f46; font-weight: 800;">OFFICIAL BINDER AUDITED</span>
-            </div>
-          </div>
-        </div>
-        <div class="doc-footer">
-          INTERWEST MECHANICAL CONTRACTORS — ENVIRONMENTAL HEALTH &amp; SAFETY MANAGEMENT SYSTEM — STRICT COMPLIANCE
-        </div>
-      </div>
-    </div>
-  `;
-
-  htmlDocuments.push(wrapDocumentHtml(coverSheetHtml));
-
-  // --- 1. JHA CONSOLIDATED ---
-  if (selectedFormTypes.includes("jhas") && records.jhas && records.jhas.length > 0) {
-    if (jhaSignatureScope === "WINDOW" || jhaSignatureScope === "ALL_TIME") {
-      records.jhas.forEach(({ jha, acks }: { jha: DailyJhaRecord; acks: JhaAcknowledgmentRecord[] }) => {
-        let filteredAcks: JhaAcknowledgmentRecord[] = [];
-
-        if (jhaSignatureScope === "WINDOW") {
-          filteredAcks = acks.filter((a) => {
-            if (!a.signed_at) return false;
-            const signDate = a.signed_at.split("T")[0];
-            return signDate >= startDate && signDate <= endDate;
-          });
-        } else {
-          filteredAcks = acks;
-        }
-
-        const jhaDate = jha.date || "";
-        const isJhaInWindow = jhaDate >= startDate && jhaDate <= endDate;
-        if (isJhaInWindow || filteredAcks.length > 0) {
-          const scopeLabel =
-            jhaSignatureScope === "WINDOW"
-              ? `Weekly Turnover Audit (${startDate} to ${endDate})`
-              : "Cumulative Project Life";
-
-          htmlDocuments.push(wrapDocumentHtml(renderJhaHtml(jha, filteredAcks, scopeLabel)));
-        }
-      });
-    }
-  }
-
-  // --- 2. CHRONOLOGICAL DAILY DOCKET ---
-  const dateSet = new Set<string>();
-  (records.safetyChecks || []).forEach((r) => dateSet.add(r.check_date));
-  (records.toolChecks || []).forEach((r) => dateSet.add(r.inspection_date));
-  (records.grinders || []).forEach((r) => dateSet.add(r.inspection_date));
-  (records.forklifts || []).forEach((r) => dateSet.add(r.inspection_date));
-  (records.scissorLifts || []).forEach((r) => dateSet.add(r.inspection_date));
-  (records.boomLifts || []).forEach((r) => dateSet.add(r.inspection_date));
-  (records.ladders || []).forEach((r) => dateSet.add(r.inspection_date));
-  (records.fallProtections || []).forEach((r) => dateSet.add(r.inspection_date));
-  (records.riskPredictions || []).forEach((r) => dateSet.add(r.audit_date));
-
-  if (jhaSignatureScope === "DAILY" && selectedFormTypes.includes("jhas")) {
-    (records.jhas || []).forEach(({ jha, acks }: { jha: DailyJhaRecord; acks: JhaAcknowledgmentRecord[] }) => {
-      acks.forEach((a) => {
-        const signDate = a.signed_at ? a.signed_at.split("T")[0] : jha.date;
-        if (signDate && signDate >= startDate && signDate <= endDate) dateSet.add(signDate);
-      });
-    });
-  }
-
-  if (dateSet.size === 0) dateSet.add(startDate);
-  const sortedDates = Array.from(dateSet).sort();
-
-  sortedDates.forEach((date) => {
-    if (jhaSignatureScope === "DAILY" && selectedFormTypes.includes("jhas")) {
-      const match = (records.jhas || []).filter(({ jha, acks }: { jha: DailyJhaRecord; acks: JhaAcknowledgmentRecord[] }) => {
-        const hasAckToday = acks.some(
-          (a) => a.signed_at && a.signed_at.split("T")[0] === date
-        );
-        return hasAckToday || jha.date === date;
-      });
-
-      match.forEach(({ jha, acks }: { jha: DailyJhaRecord; acks: JhaAcknowledgmentRecord[] }) => {
-        const dayAcks = acks.filter(
-          (a) => a.signed_at && a.signed_at.split("T")[0] === date
-        );
-        const finalAcks = dayAcks.length > 0 ? dayAcks : acks;
-        htmlDocuments.push(wrapDocumentHtml(renderJhaHtml(jha, finalAcks, `Daily Docket: ${date}`)));
-      });
-    }
-
-    if (selectedFormTypes.includes("safety_checks")) {
-      const match = (records.safetyChecks || []).filter((r) => r.check_date === date);
-      match.forEach((sheet) => {
-        htmlDocuments.push(wrapDocumentHtml(renderSafetyCheckHtml(sheet)));
-      });
-    }
-
-    if (selectedFormTypes.includes("tool_checks")) {
-      const match = (records.toolChecks || []).filter((r) => r.inspection_date === date);
-      match.forEach((tool: DailyToolInspectionRecord) => {
-        htmlDocuments.push(wrapDocumentHtml(renderToolInspectionHtml(tool)));
-      });
-    }
-
-    if (selectedFormTypes.includes("grinders")) {
-      const match = (records.grinders || []).filter((r) => r.inspection_date === date);
-      match.forEach((g) => {
-        htmlDocuments.push(wrapDocumentHtml(renderGrinderHtml(g)));
-      });
-    }
-
-    if (selectedFormTypes.includes("forklifts")) {
-      const match = (records.forklifts || []).filter((r) => r.inspection_date === date);
-      match.forEach((f) => {
-        htmlDocuments.push(wrapDocumentHtml(renderForkliftHtml(f)));
-      });
-    }
-
-    if (selectedFormTypes.includes("scissor_lifts")) {
-      const match = (records.scissorLifts || []).filter((r) => r.inspection_date === date);
-      match.forEach((s) => {
-        htmlDocuments.push(wrapDocumentHtml(renderScissorLiftHtml(s)));
-      });
-    }
-
-    if (selectedFormTypes.includes("boom_lifts")) {
-      const match = (records.boomLifts || []).filter((r) => r.inspection_date === date);
-      match.forEach((b) => {
-        htmlDocuments.push(wrapDocumentHtml(renderBoomLiftHtml(b)));
-      });
-    }
-
-    if (selectedFormTypes.includes("ladders")) {
-      const match = (records.ladders || []).filter((r) => r.inspection_date === date);
-      match.forEach((l) => {
-        htmlDocuments.push(wrapDocumentHtml(renderLadderHtml(l)));
-      });
-    }
-
-    if (selectedFormTypes.includes("fall_protection")) {
-      const match = (records.fallProtections || []).filter((r) => r.inspection_date === date);
-      match.forEach((fp) => {
-        htmlDocuments.push(wrapDocumentHtml(renderFallProtectionHtml(fp)));
-      });
-    }
-
-    if (selectedFormTypes.includes("risk_predictions")) {
-      const match = (records.riskPredictions || []).filter((r) => r.audit_date === date);
-      match.forEach((rp) => {
-        htmlDocuments.push(wrapDocumentHtml(renderRiskPredictionHtml(rp)));
-      });
-    }
-  });
-
-  // Send individual documents array in small chunks to bypass Vercel's 4.5MB limit
-  // and stitch the duplex-aligned PDF chunks together in the browser
   try {
     const CHUNK_SIZE = 8;
+    const totalChunks = Math.max(1, Math.ceil(htmlDocuments.length / CHUNK_SIZE));
     const finalPdf = await PDFDocument.create();
 
     for (let i = 0; i < htmlDocuments.length; i += CHUNK_SIZE) {
+      const chunkIndex = Math.floor(i / CHUNK_SIZE) + 1;
       const chunk = htmlDocuments.slice(i, i + CHUNK_SIZE);
+
+      const batchPercent = Math.min(
+        90,
+        Math.round(10 + ((chunkIndex - 1) / totalChunks) * 80)
+      );
+
+      onProgress?.({
+        percent: batchPercent,
+        stage: `Rendering PDF Batch ${chunkIndex} of ${totalChunks}`,
+        detail: `Processing forms ${Math.max(1, i)}–${Math.min(htmlDocuments.length - 1, i + CHUNK_SIZE - 1)} of ${totalRecords} total records...`,
+      });
 
       const res = await fetch("/api/generate-binder", {
         method: "POST",
@@ -737,6 +569,12 @@ export async function printMasterComplianceBinder(payload: MasterBinderPayload) 
       copiedPages.forEach((p) => finalPdf.addPage(p));
     }
 
+    onProgress?.({
+      percent: 95,
+      stage: "Finalizing & Stitching PDF Pages",
+      detail: `Assembling ${finalPdf.getPageCount()} duplex-ready pages for download...`,
+    });
+
     const finalBytes = await finalPdf.save();
     const blob = new Blob([finalBytes as BlobPart], { type: "application/pdf" });
     const url = window.URL.createObjectURL(blob);
@@ -747,8 +585,16 @@ export async function printMasterComplianceBinder(payload: MasterBinderPayload) 
     a.click();
     a.remove();
     window.URL.revokeObjectURL(url);
+
+    onProgress?.({
+      percent: 100,
+      stage: "PDF Binder Downloaded",
+      detail: `Compiled ${totalRecords} verified record(s) across ${finalPdf.getPageCount()} pages.`,
+    });
+
+    return totalRecords;
   } catch (error: any) {
     console.error("Failed to generate master binder:", error);
-    alert(`Binder Generation Error: ${error?.message || "Check server terminal"}`);
+    throw error;
   }
 }

@@ -1,5 +1,8 @@
-// app/(dashboard)/manager/_components/ForkTruckAuditPanel.tsx
 "use client";
+
+import { getSiteDateStr, getSiteOffsetDateStr } from "@/lib/time/siteTime";
+// app/(dashboard)/manager/_components/ForkTruckAuditPanel.tsx
+import { evaluatePermitRecord } from "@/lib/db/permitEvaluation";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import {
@@ -23,7 +26,7 @@ export default function ForkTruckAuditPanel({
   supabase,
   selectedLocation,
 }: ForkTruckAuditPanelProps) {
-  const todayStr = useMemo(() => new Date().toLocaleDateString("en-CA"), []);
+  const todayStr = useMemo(() => getSiteDateStr(selectedLocation), [selectedLocation]);
 
   const [records, setRecords] = useState<ForkTruckInspectionRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -109,13 +112,9 @@ export default function ForkTruckAuditPanel({
       if (timelineScope === "DAY") {
         query = query.eq("inspection_date", singleDate);
       } else if (timelineScope === "WEEK") {
-        const pastWeek = new Date();
-        pastWeek.setDate(now.getDate() - 7);
-        query = query.gte("inspection_date", pastWeek.toISOString().split("T")[0]);
+        query = query.gte("inspection_date", getSiteOffsetDateStr(-7, selectedLocation));
       } else if (timelineScope === "MONTH") {
-        const pastMonth = new Date();
-        pastMonth.setDate(now.getDate() - 30);
-        query = query.gte("inspection_date", pastMonth.toISOString().split("T")[0]);
+        query = query.gte("inspection_date", getSiteOffsetDateStr(-30, selectedLocation));
       } else if (timelineScope === "CUSTOM") {
         query = query
           .gte("inspection_date", customRangeStart)
@@ -210,9 +209,21 @@ export default function ForkTruckAuditPanel({
                       {r.license_expiration_date || "CURRENT"}
                     </td>
                     <td className="p-3 text-center">
-                      <span className="px-2 py-0.5 text-[9px] font-bold uppercase rounded-xs bg-emerald-500/10 border border-emerald-500/40 text-emerald-300">
-                        ✓ PASSED
-                      </span>
+                      {(() => {
+                        const evalRes = evaluatePermitRecord("forklifts", r);
+                        return evalRes.passed ? (
+                          <span className="px-2 py-0.5 text-[9px] font-bold uppercase rounded-xs bg-emerald-500/10 border border-emerald-500/40 text-emerald-300">
+                            ✓ PASSED
+                          </span>
+                        ) : (
+                          <span
+                            title={evalRes.failedItems.join(" • ")}
+                            className="px-2 py-0.5 text-[9px] font-bold uppercase rounded-xs bg-red-500/15 border border-red-500/50 text-red-300"
+                          >
+                            ⚠️ FAILED ({evalRes.failedItems.length})
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="p-3 text-right">
                       <div className="flex items-center justify-end gap-1.5">

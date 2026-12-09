@@ -1,8 +1,10 @@
-// app/(dashboard)/dashboard/_components/DailyBoomLiftModal.tsx
 "use client";
 
+import { getSiteDateStr } from "@/lib/time/siteTime";
+// app/(dashboard)/dashboard/_components/DailyBoomLiftModal.tsx
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
+import JobPacketSelector, { JobPacketSelection } from "@/app/(dashboard)/dashboard/_components/JobPacketSelector";
 import {
   BOOM_EQUIPMENT_CHECKS,
   BOOM_WORKPLACE_CHECKS,
@@ -36,7 +38,7 @@ export default function DailyBoomLiftModal({
   existingRecord = null,
   mode = "create",
 }: DailyBoomLiftModalProps) {
-  const todayStr = new Date().toLocaleDateString("en-CA");
+  const todayStr = getSiteDateStr(location);
   const isReadOnly = mode === "view" && Boolean(existingRecord);
 
   const [model, setModel] = useState("");
@@ -57,6 +59,12 @@ export default function DailyBoomLiftModal({
 
   const [initials, setInitials] = useState("");
   const [comments, setComments] = useState("");
+  const [packetSelection, setPacketSelection] = useState<JobPacketSelection>({
+    isValid: false,
+    jhaId: null,
+    assignmentStatus: "LINKED",
+    taskNote: "",
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -136,6 +144,11 @@ export default function DailyBoomLiftModal({
     e.preventDefault();
     if (isReadOnly) return;
 
+    if (!packetSelection.isValid) {
+      alert("Please select an active signed JHA or enter a Quick Site Task description before submitting.");
+      return;
+    }
+
     if (!model.trim()) {
       alert("Please enter the Boom Lift Model (e.g. S-60, 450AJ).");
       return;
@@ -194,6 +207,9 @@ export default function DailyBoomLiftModal({
       elevation_agreements: elevationAgreements,
       operator_initials: initials.trim(),
       comments: comments.trim(),
+      jha_id: packetSelection.jhaId,
+      assignment_status: packetSelection.assignmentStatus,
+      task_note: packetSelection.taskNote,
     };
 
     const res = await saveBoomLiftInspection(supabase, record);
@@ -267,6 +283,18 @@ export default function DailyBoomLiftModal({
                 {feedback}
               </div>
             )}
+
+            <JobPacketSelector
+              supabase={supabase}
+              userId={userId}
+              userName={userName}
+              location={location || "Nestle Springville"}
+              isReadOnly={isReadOnly}
+              initialJhaId={existingRecord?.jha_id}
+              initialAssignmentStatus={existingRecord?.assignment_status}
+              initialTaskNote={existingRecord?.task_note}
+              onChange={setPacketSelection}
+            />
 
             {/* Operator & Lift Metadata */}
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3.5 rounded-sm bg-[var(--color-brand-bg)] border border-[var(--color-brand-border)]">
@@ -673,7 +701,7 @@ export default function DailyBoomLiftModal({
                   </button>
                   <button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || !packetSelection.isValid}
                     className="px-6 py-2 bg-[var(--color-brand-blue)] hover:bg-white hover:text-black text-white uppercase font-black text-xs rounded-sm cursor-pointer transition-all shadow-md active:scale-[0.98] disabled:opacity-50"
                   >
                     {isSubmitting ? "Verifying..." : "Sign & Record Inspection ↗"}

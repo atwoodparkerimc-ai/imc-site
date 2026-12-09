@@ -1,6 +1,7 @@
-// app/(dashboard)/manager/_components/DailySafetyCheckManager.tsx
 "use client";
 
+import { getSiteDateStr, getSiteOffsetDateStr } from "@/lib/time/siteTime";
+// app/(dashboard)/manager/_components/DailySafetyCheckManager.tsx
 import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   getOrCreateDailySafetySheet,
@@ -23,6 +24,18 @@ interface DailySafetyCheckManagerProps {
   locations?: string[];
 }
 
+function normalizeMatchStr(val?: string | null): string {
+  return (val || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+function stripCompanySuffix(name: string): string {
+  return name.replace(/\s*\([^)]*\)\s*$/, "").trim();
+}
+
 type TimelineScope = "DAY" | "WEEK" | "MONTH" | "CUSTOM";
 
 export default function DailySafetyCheckManager({
@@ -32,7 +45,7 @@ export default function DailySafetyCheckManager({
   selectedLocation,
   locations = ["Nestle Springville", "Springville Shop"],
 }: DailySafetyCheckManagerProps) {
-  const todayStr = useMemo(() => new Date().toISOString().split("T")[0], []);
+  const todayStr = useMemo(() => getSiteDateStr(selectedLocation), [selectedLocation]);
 
   const availableLocations = useMemo(() => {
     const list = (locations || []).filter((l) => l !== "ALL");
@@ -45,6 +58,7 @@ export default function DailySafetyCheckManager({
 
   // Sheet State
   const [activeDate, setActiveDate] = useState<string>(todayStr);
+  const [complianceMap, setComplianceMap] = useState<Record<string, { hasMeeting: boolean; hasJha: boolean }>>({});
   const [sheet, setSheet] = useState<SafetyCheckSheetRecord | null>(null);
   const [entries, setEntries] = useState<SafetyCheckEntryRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -123,10 +137,143 @@ export default function DailySafetyCheckManager({
     [supabase, auditorNameInput, currentUserName]
   );
 
+  const loadDayCompliance = useCallback(
+    async (dateToCheck: string, locToCheck: string, rosterEntries: SafetyCheckEntryRecord[]) => {
+      try {
+        const normLoc = normalizeMatchStr(locToCheck);
+        const dayStartUtc = `${dateToCheck}T00:00:00`;
+        const nextDayStr = getSiteOffsetDateStr(1, locToCheck);
+        const dayEndUtc = `${nextDayStr}T12:00:00`;
+
+        const [meetingsRes, jhasRes, acksByDateRes, acksByTimeRes, profilesRes] = await Promise.all([
+          supabase
+            .from("briefing_completions")
+            .select("user_id, attendee_names, location, completed_at")
+            .gte("completed_at", dayStartUtc)
+            .lte("completed_at", dayEndUtc),
+          supabase
+            .from("daily_jhas")
+            .select("id, location, status, date, activation_date")
+            .in("status", ["ACTIVE", "PENDING", "CLOSED"]),
+          supabase
+            .from("jha_acknowledgments")
+            .select("jha_id, user_id, employee_name, location, signed_at, sign_date")
+            .eq("sign_date", dateToCheck),
+          supabase
+            .from("jha_acknowledgments")
+            .select("jha_id, user_id, employee_name, location, signed_at, sign_date")
+            .gte("signed_at", dayStartUtc)
+            .lte("signed_at", dayEndUtc),
+          supabase
+            .from("profiles")
+            .select("id, first_name, last_name, nickname"),
+        ]);
+
+        // Map profile ID -> all normalized name variants (legal + nickname)
+        const nameVariantsByUserId = new Map<string, string[]>();
+        (profilesRes.data || []).forEach((prof: any) => {
+          const variants = new Set<string>();
+          const last = (prof.last_name || "").trim();
+          const first = (prof.first_name || "").trim();
+          const nick = (prof.nickname || "").trim();
+          if (first) variants.add(normalizeMatchStr(last ? `${first} ${last}` : first));
+          if (nick) variants.add(normalizeMatchStr(last ? `${nick} ${last}` : nick));
+          nameVariantsByUserId.set(prof.id, Array.from(variants).filter(Boolean));
+        });
+
+        const meetingUserIds = new Set<string>();
+        const meetingNames = new Set<string>();
+        (meetingsRes.data || []).forEach((m: any) => {
+          if (m.completed_at) {
+            const mtDate = getSiteDateStr(locToCheck, new Date(m.completed_at));
+            if (mtDate !== dateToCheck) return;
+          }
+          if (m.user_id) meetingUserIds.add(m.user_id);
+          if (Array.isArray(m.attendee_names)) {
+            m.attendee_names.forEach((n: string) => {
+              const clean = normalizeMatchStr(stripCompanySuffix(n || ""));
+              if (clean) meetingNames.add(clean);
+            });
+          }
+        });
+
+        const validJhaIds = new Set<string>();
+        (jhasRes.data || []).forEach((j: any) => {
+          const jLoc = normalizeMatchStr(j.location);
+          const locMatch = !jLoc || !normLoc || jLoc.includes(normLoc) || normLoc.includes(jLoc);
+          if (locMatch && (j.status === "ACTIVE" || j.date === dateToCheck || j.activation_date === dateToCheck)) {
+            validJhaIds.add(j.id);
+          }
+        });
+
+        // Merge sign_date matches + Mountain Time signed_at matches
+        const ackMap = new Map<string, any>();
+        [...(acksByDateRes.data || []), ...(acksByTimeRes.data || [])].forEach((a: any) => {
+          if (a.sign_date && a.sign_date !== dateToCheck) return;
+          if (!a.sign_date && a.signed_at) {
+            const mtDate = getSiteDateStr(locToCheck, new Date(a.signed_at));
+            if (mtDate !== dateToCheck) return;
+          }
+          const key = `${a.jha_id}_${a.user_id || ""}_${a.employee_name || ""}`;
+          ackMap.set(key, a);
+        });
+
+        const jhaUserIds = new Set<string>();
+        const jhaNames = new Set<string>();
+        ackMap.forEach((a: any) => {
+          const ackLoc = normalizeMatchStr(a.location);
+          const ackLocMatch = !ackLoc || !normLoc || ackLoc.includes(normLoc) || normLoc.includes(ackLoc);
+          if (validJhaIds.has(a.jha_id) || ackLocMatch) {
+            if (a.user_id) jhaUserIds.add(a.user_id);
+            if (a.employee_name) {
+              const fullNorm = normalizeMatchStr(a.employee_name);
+              const baseNorm = normalizeMatchStr(stripCompanySuffix(a.employee_name));
+              if (fullNorm) jhaNames.add(fullNorm);
+              if (baseNorm) jhaNames.add(baseNorm);
+            }
+          }
+        });
+
+        const nextMap: Record<string, { hasMeeting: boolean; hasJha: boolean }> = {};
+        rosterEntries.forEach((entry, idx) => {
+          const key = entry.worker_id || `idx-${idx}`;
+          const candidateNames = new Set<string>();
+          const entryNorm = normalizeMatchStr(stripCompanySuffix(entry.worker_name || ""));
+          if (entryNorm) candidateNames.add(entryNorm);
+
+          if (entry.worker_id && nameVariantsByUserId.has(entry.worker_id)) {
+            nameVariantsByUserId.get(entry.worker_id)!.forEach((v) => candidateNames.add(v));
+          }
+
+          let hasMeeting = Boolean(entry.worker_id && meetingUserIds.has(entry.worker_id));
+          let hasJha = Boolean(entry.worker_id && jhaUserIds.has(entry.worker_id));
+
+          candidateNames.forEach((cand) => {
+            if (meetingNames.has(cand)) hasMeeting = true;
+            if (jhaNames.has(cand)) hasJha = true;
+          });
+
+          nextMap[key] = { hasMeeting, hasJha };
+        });
+
+        setComplianceMap(nextMap);
+      } catch (err) {
+        console.error("Failed checking daily safety check roster compliance:", err);
+      }
+    },
+    [supabase]
+  );
+
   useEffect(() => {
     loadSheet(activeDate, currentLocation);
     loadPastSheets(currentLocation);
   }, [loadSheet, loadPastSheets, activeDate, currentLocation]);
+
+  useEffect(() => {
+    if (entries.length > 0) {
+      loadDayCompliance(activeDate, currentLocation, entries);
+    }
+  }, [entries, activeDate, currentLocation, loadDayCompliance]);
 
   const orderedWindows = useMemo(() => {
     const list: SafetyCheckWindowDef[] = [...BASE_STANDARD_WINDOWS];
@@ -360,13 +507,9 @@ export default function DailySafetyCheckManager({
       if (timelineScope === "DAY") {
         query = query.eq("check_date", activeDate);
       } else if (timelineScope === "WEEK") {
-        const pastWeek = new Date();
-        pastWeek.setDate(now.getDate() - 7);
-        query = query.gte("check_date", pastWeek.toISOString().split("T")[0]);
+        query = query.gte("check_date", getSiteOffsetDateStr(-7, selectedLocation));
       } else if (timelineScope === "MONTH") {
-        const pastMonth = new Date();
-        pastMonth.setDate(now.getDate() - 30);
-        query = query.gte("check_date", pastMonth.toISOString().split("T")[0]);
+        query = query.gte("check_date", getSiteOffsetDateStr(-30, selectedLocation));
       } else if (timelineScope === "CUSTOM") {
         query = query
           .gte("check_date", customRangeStart)
@@ -553,6 +696,33 @@ export default function DailySafetyCheckManager({
         </div>
       </div>
 
+      {/* RED / GREEN MORNING GATE SUMMARY */}
+      {(() => {
+        const empList = entries.filter((e) => e.worker_type === "EMPLOYEE");
+        let greenCount = 0;
+        let redCount = 0;
+        empList.forEach((emp, i) => {
+          const st = complianceMap[emp.worker_id || `idx-${i}`];
+          if (st?.hasMeeting && st?.hasJha) greenCount++;
+          else redCount++;
+        });
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-sm border bg-[var(--color-brand-card)] border-[var(--color-brand-border)] text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-xs bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-black text-[10px] uppercase">
+                ● {greenCount} Cleared Green (Meeting + JHA Signed)
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-xs bg-red-500/15 border border-red-500/40 text-red-300 font-black text-[10px] uppercase">
+                ● {redCount} Red — Missing Morning Reqs (Soft Gate Active)
+              </span>
+            </div>
+            <span className="text-[10px] text-slate-400 uppercase font-bold">
+              Checks can be logged all day; Red rows flip Green automatically once Meeting &amp; JHA are signed
+            </span>
+          </div>
+        );
+      })()}
+
       {/* CHECKLIST TABLE */}
       <div className="border rounded-sm bg-[var(--color-brand-card)] border-[var(--color-brand-border)] overflow-hidden">
         {isLoading ? (
@@ -586,11 +756,48 @@ export default function DailySafetyCheckManager({
                   .filter(({ worker }) => worker.worker_type === "EMPLOYEE")
                   .map(({ worker, idx }) => {
                     const spans = computeRowSpans(orderedWindows, worker.window_checks || {});
+                    const compKey = worker.worker_id || `idx-${idx}`;
+                    const reqStatus = complianceMap[compKey] || { hasMeeting: false, hasJha: false };
+                    const isClearedGreen = reqStatus.hasMeeting && reqStatus.hasJha;
                     return (
-                      <tr key={worker.worker_id || idx} className="hover:bg-slate-900/40">
-                        <td className="p-2.5 border-r border-[var(--color-brand-border)] font-bold text-white uppercase text-xs">
-                          {worker.worker_name}
-                          <span className="block text-[9px] font-normal text-slate-400">{worker.craft_role || "Crew"}</span>
+                      <tr
+                        key={worker.worker_id || idx}
+                        className={isClearedGreen ? "hover:bg-slate-900/40" : "bg-red-950/15 hover:bg-red-950/25"}
+                      >
+                        <td
+                          className={`p-2.5 border-r border-[var(--color-brand-border)] border-l-4 font-bold uppercase text-xs ${
+                            isClearedGreen ? "border-l-emerald-500 text-white" : "border-l-red-500 text-red-200"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span>{worker.worker_name}</span>
+                            <span
+                              className={`px-1.5 py-0.5 text-[8px] font-black uppercase rounded-xs border ${
+                                isClearedGreen
+                                  ? "bg-emerald-500/20 border-emerald-500/50 text-emerald-300"
+                                  : "bg-red-500/20 border-red-500/60 text-red-300"
+                              }`}
+                            >
+                              {isClearedGreen ? "CLEARED" : "HOLD"}
+                            </span>
+                          </div>
+                          <span className="block text-[9px] font-normal text-slate-400 mt-0.5">
+                            {worker.craft_role || "Crew"}
+                          </span>
+                          {!isClearedGreen && (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {!reqStatus.hasMeeting && (
+                                <span className="px-1.5 py-0.2 bg-red-500/25 border border-red-500/50 text-red-300 text-[8px] font-black rounded-xs">
+                                  NO MEETING
+                                </span>
+                              )}
+                              {!reqStatus.hasJha && (
+                                <span className="px-1.5 py-0.2 bg-red-500/25 border border-red-500/50 text-red-300 text-[8px] font-black rounded-xs">
+                                  NO JHA
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
 
                         {spans.map((span, spanIdx) => {
@@ -599,7 +806,16 @@ export default function DailySafetyCheckManager({
                               <td
                                 key={`${span.windowId}-${spanIdx}`}
                                 onClick={() => handleToggleCell(idx, span.windowId!)}
-                                className="p-2 text-center border-r border-[var(--color-brand-border)] cursor-pointer bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 font-black text-sm select-none"
+                                title={
+                                  isClearedGreen
+                                    ? "Cleared — Meeting & JHA complete"
+                                    : "Soft Gate: Checked in RED until Meeting & JHA are completed"
+                                }
+                                className={`p-2 text-center border-r border-[var(--color-brand-border)] cursor-pointer font-black text-sm select-none ${
+                                  isClearedGreen
+                                    ? "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400"
+                                    : "bg-red-500/20 hover:bg-red-500/30 text-red-300"
+                                }`}
                               >
                                 X
                               </td>
@@ -635,7 +851,7 @@ export default function DailySafetyCheckManager({
                             <button
                               type="button"
                               onClick={() => handlePassAllForWorker(idx)}
-                              className="px-2 py-0.5 text-[9px] font-black uppercase bg-emerald-600 hover:bg-emerald-500 text-white rounded-xs cursor-pointer"
+                              className={`px-2 py-0.5 text-[9px] font-black uppercase text-white rounded-xs cursor-pointer ${isClearedGreen ? "bg-emerald-600 hover:bg-emerald-500" : "bg-red-600 hover:bg-red-500"}`}
                               title="Mark FIT for entire day"
                             >
                               Pass

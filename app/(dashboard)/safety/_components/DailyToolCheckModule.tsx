@@ -1,6 +1,6 @@
-// app/(dashboard)/safety/_components/DailyToolCheckModule.tsx
 "use client";
 
+// app/(dashboard)/safety/_components/DailyToolCheckModule.tsx
 import { useState, useMemo, useEffect } from "react";
 import {
   EmployeeToolboxItem,
@@ -284,6 +284,14 @@ export default function DailyToolCheckModule({
           [ACTION_REQUIRED] {errorMessage}
         </div>
       )}
+
+      {/* MULTI-JHA AUTO-SYNC NOTICE */}
+      <div className="p-3 rounded-sm bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-2 text-[11px] text-emerald-300">
+        <span>
+          ✓ <strong>Multi-Job Packet Sync Active:</strong> Your daily tool inspection automatically attaches to every JHA you sign today.
+        </span>
+        <span className="text-[10px] font-mono text-emerald-400 shrink-0">AUTO-LINKED</span>
+      </div>
 
       {/* TAB NAVIGATION & ACTION BAR */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-[var(--color-brand-border)] pb-2.5">

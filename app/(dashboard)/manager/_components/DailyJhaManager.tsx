@@ -1,6 +1,7 @@
-// app/(dashboard)/manager/_components/DailyJhaManager.tsx
 "use client";
 
+import { getSiteDateStr } from "@/lib/time/siteTime";
+// app/(dashboard)/manager/_components/DailyJhaManager.tsx
 import { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -433,7 +434,7 @@ export default function DailyJhaManager({
   }, [supabase, selectedLocation]);
 
   const { activeJhas, pausedJhas, onHoldJhas } = useMemo(() => {
-    const todayStr = new Date().toISOString().split("T")[0];
+    const todayStr = getSiteDateStr(selectedLocation);
     const active: DailyJhaRecord[] = [];
     const paused: DailyJhaRecord[] = [];
     const hold: DailyJhaRecord[] = [];
@@ -657,7 +658,7 @@ export default function DailyJhaManager({
         supabase,
         {
           ...payload,
-          date: new Date().toISOString().split("T")[0],
+          date: getSiteDateStr(selectedLocation),
         },
         currentUserId
       );
@@ -707,18 +708,33 @@ export default function DailyJhaManager({
     await handleTransitionJha(jhaId, {
       status: "ACTIVE",
       is_manual_activation: false,
-      activation_date: new Date().toISOString().split("T")[0],
+      activation_date: getSiteDateStr(selectedLocation),
     });
   };
 
   const handleReopenArchivedJob = async (jhaId: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    if (!confirm("Reopen this past JHA back onto the active job floor?")) return;
+    const reason = window.prompt(
+      "Reopen this Job Packet onto the active floor?\n\nEnter a short reason for the Host Facility (e.g., Change Order #2, Supplemental Piping Tie-In):",
+      "Supplemental scope / change order work"
+    );
+    if (reason === null) return;
+    let reopenerName = "IMC Supervisor";
+    if (currentUserId) {
+      const { data: prof } = await supabase
+        .from("profiles")
+        .select("full_name")
+        .eq("id", currentUserId)
+        .maybeSingle();
+      if (prof?.full_name) reopenerName = prof.full_name;
+    }
     await handleTransitionJha(jhaId, {
       status: "ACTIVE",
       is_manual_activation: false,
-      activation_date: new Date().toISOString().split("T")[0],
-    });
+      activation_date: getSiteDateStr(selectedLocation),
+      reopen_reason: reason.trim() || "Reopened for supplemental scope",
+      reopened_by_name: reopenerName,
+    } as any);
   };
 
   const availableCategories = useMemo(() => {
@@ -777,13 +793,13 @@ export default function DailyJhaManager({
       return;
     }
 
-    const todayStr = new Date().toISOString().split("T")[0];
+    const todayStr = getSiteDateStr(selectedLocation);
 
     const jhaReportsData = await Promise.all(
       activeJhas.map(async (jha) => {
         const acks = await getJhaAcknowledgments(supabase, jha.id);
         const todayAcks = acks.filter((a) => {
-          const aDate = a.signed_at ? new Date(a.signed_at).toISOString().split("T")[0] : "";
+          const aDate = a.signed_at ? getSiteDateStr(selectedLocation, a.signed_at) : "";
           return aDate === todayStr;
         });
         return { jha, acks: todayAcks };

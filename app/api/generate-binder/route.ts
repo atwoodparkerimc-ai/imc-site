@@ -1,3 +1,4 @@
+import { getSiteDateStr } from "@/lib/time/siteTime";
 // app/api/generate-binder/route.ts
 import { NextResponse } from "next/server";
 import puppeteer from "puppeteer-core";
@@ -85,7 +86,7 @@ export async function POST(req: Request) {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="Master-Compliance-Binder-${new Date().toISOString().split("T")[0]}.pdf"`,
+        "Content-Disposition": `attachment; filename="Master-Compliance-Binder-${getSiteDateStr()}.pdf"`,
       },
     });
   } catch (error: any) {
