@@ -21,6 +21,7 @@ export interface UserProfile {
   terms_accepted_at?: string | null;
   is_active?: boolean; // Active Employment Status Flag
   primary_location?: string | null;
+  favorite_location?: string | null;
   active_loan?: EmployeeLocationLoan | null;
 }
 

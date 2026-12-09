@@ -1,5 +1,7 @@
 "use client";
 
+import { isNestleSpringville } from "@/lib/data/toolCatalog";
+
 import { getSiteDateStr, getSiteOffsetDateStr } from "@/lib/time/siteTime";
 // app/(dashboard)/manager/_components/DailySafetyCheckManager.tsx
 import { useState, useEffect, useCallback, useMemo } from "react";
@@ -56,9 +58,19 @@ export default function DailySafetyCheckManager({
     selectedLocation && selectedLocation !== "ALL" ? selectedLocation : availableLocations[0]
   );
 
+  useEffect(() => {
+    if (selectedLocation && selectedLocation !== "ALL") {
+      const matched = availableLocations.find(
+        (l) => l.toLowerCase() === selectedLocation.toLowerCase()
+      );
+      setCurrentLocation(matched || selectedLocation);
+    }
+  }, [selectedLocation, availableLocations]);
+  const siteRequiresJha = isNestleSpringville(currentLocation);
+
   // Sheet State
   const [activeDate, setActiveDate] = useState<string>(todayStr);
-  const [complianceMap, setComplianceMap] = useState<Record<string, { hasMeeting: boolean; hasJha: boolean }>>({});
+  const [complianceMap, setComplianceMap] = useState<Record<string, { hasMeeting: boolean; hasJha: boolean; jhaCount: number }>>({});
   const [sheet, setSheet] = useState<SafetyCheckSheetRecord | null>(null);
   const [entries, setEntries] = useState<SafetyCheckEntryRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -218,23 +230,30 @@ export default function DailySafetyCheckManager({
           ackMap.set(key, a);
         });
 
-        const jhaUserIds = new Set<string>();
-        const jhaNames = new Set<string>();
+        const jhaIdsByUser = new Map<string, Set<string>>();
+        const jhaIdsByName = new Map<string, Set<string>>();
+        const addJhaForKey = (map: Map<string, Set<string>>, k: string, jhaId: string) => {
+          if (!k || !jhaId) return;
+          if (!map.has(k)) map.set(k, new Set<string>());
+          map.get(k)!.add(jhaId);
+        };
+
         ackMap.forEach((a: any) => {
           const ackLoc = normalizeMatchStr(a.location);
           const ackLocMatch = !ackLoc || !normLoc || ackLoc.includes(normLoc) || normLoc.includes(ackLoc);
           if (validJhaIds.has(a.jha_id) || ackLocMatch) {
-            if (a.user_id) jhaUserIds.add(a.user_id);
+            const jid = String(a.jha_id || "");
+            if (a.user_id) addJhaForKey(jhaIdsByUser, a.user_id, jid);
             if (a.employee_name) {
               const fullNorm = normalizeMatchStr(a.employee_name);
               const baseNorm = normalizeMatchStr(stripCompanySuffix(a.employee_name));
-              if (fullNorm) jhaNames.add(fullNorm);
-              if (baseNorm) jhaNames.add(baseNorm);
+              if (fullNorm) addJhaForKey(jhaIdsByName, fullNorm, jid);
+              if (baseNorm) addJhaForKey(jhaIdsByName, baseNorm, jid);
             }
           }
         });
 
-        const nextMap: Record<string, { hasMeeting: boolean; hasJha: boolean }> = {};
+        const nextMap: Record<string, { hasMeeting: boolean; hasJha: boolean; jhaCount: number }> = {};
         rosterEntries.forEach((entry, idx) => {
           const key = entry.worker_id || `idx-${idx}`;
           const candidateNames = new Set<string>();
@@ -246,14 +265,21 @@ export default function DailySafetyCheckManager({
           }
 
           let hasMeeting = Boolean(entry.worker_id && meetingUserIds.has(entry.worker_id));
-          let hasJha = Boolean(entry.worker_id && jhaUserIds.has(entry.worker_id));
+          const signedJhaSet = new Set<string>();
+
+          if (entry.worker_id && jhaIdsByUser.has(entry.worker_id)) {
+            jhaIdsByUser.get(entry.worker_id)!.forEach((id) => signedJhaSet.add(id));
+          }
 
           candidateNames.forEach((cand) => {
             if (meetingNames.has(cand)) hasMeeting = true;
-            if (jhaNames.has(cand)) hasJha = true;
+            if (jhaIdsByName.has(cand)) {
+              jhaIdsByName.get(cand)!.forEach((id) => signedJhaSet.add(id));
+            }
           });
 
-          nextMap[key] = { hasMeeting, hasJha };
+          const jhaCount = signedJhaSet.size;
+          nextMap[key] = { hasMeeting, hasJha: jhaCount > 0, jhaCount };
         });
 
         setComplianceMap(nextMap);
@@ -703,14 +729,15 @@ export default function DailySafetyCheckManager({
         let redCount = 0;
         empList.forEach((emp, i) => {
           const st = complianceMap[emp.worker_id || `idx-${i}`];
-          if (st?.hasMeeting && st?.hasJha) greenCount++;
+          const cleared = Boolean(st?.hasMeeting && (!siteRequiresJha || st?.hasJha));
+          if (cleared) greenCount++;
           else redCount++;
         });
         return (
           <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-sm border bg-[var(--color-brand-card)] border-[var(--color-brand-border)] text-xs">
             <div className="flex flex-wrap items-center gap-3">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-xs bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-black text-[10px] uppercase">
-                ● {greenCount} Cleared Green (Meeting + JHA Signed)
+                ● {greenCount} Cleared Green ({siteRequiresJha ? "Meeting + JHA Signed" : "Morning Meeting Signed"})
               </span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-xs bg-red-500/15 border border-red-500/40 text-red-300 font-black text-[10px] uppercase">
                 ● {redCount} Red — Missing Morning Reqs (Soft Gate Active)
@@ -757,8 +784,8 @@ export default function DailySafetyCheckManager({
                   .map(({ worker, idx }) => {
                     const spans = computeRowSpans(orderedWindows, worker.window_checks || {});
                     const compKey = worker.worker_id || `idx-${idx}`;
-                    const reqStatus = complianceMap[compKey] || { hasMeeting: false, hasJha: false };
-                    const isClearedGreen = reqStatus.hasMeeting && reqStatus.hasJha;
+                    const reqStatus = complianceMap[compKey] || { hasMeeting: false, hasJha: false, jhaCount: 0 };
+                    const isClearedGreen = reqStatus.hasMeeting && (!siteRequiresJha || reqStatus.hasJha);
                     return (
                       <tr
                         key={worker.worker_id || idx}
@@ -783,6 +810,11 @@ export default function DailySafetyCheckManager({
                           </div>
                           <span className="block text-[9px] font-normal text-slate-400 mt-0.5">
                             {worker.craft_role || "Crew"}
+                            {siteRequiresJha && reqStatus.jhaCount > 0 && (
+                              <span className="ml-1.5 text-emerald-300 font-bold">
+                                • {reqStatus.jhaCount} {reqStatus.jhaCount === 1 ? "JHA" : "JHAs"}
+                              </span>
+                            )}
                           </span>
                           {!isClearedGreen && (
                             <div className="flex flex-wrap gap-1 mt-1">
@@ -791,7 +823,7 @@ export default function DailySafetyCheckManager({
                                   NO MEETING
                                 </span>
                               )}
-                              {!reqStatus.hasJha && (
+                              {siteRequiresJha && !reqStatus.hasJha && (
                                 <span className="px-1.5 py-0.2 bg-red-500/25 border border-red-500/50 text-red-300 text-[8px] font-black rounded-xs">
                                   NO JHA
                                 </span>
@@ -808,8 +840,8 @@ export default function DailySafetyCheckManager({
                                 onClick={() => handleToggleCell(idx, span.windowId!)}
                                 title={
                                   isClearedGreen
-                                    ? "Cleared — Meeting & JHA complete"
-                                    : "Soft Gate: Checked in RED until Meeting & JHA are completed"
+                                    ? (siteRequiresJha ? "Cleared — Meeting & JHA complete" : "Cleared — Morning Meeting complete")
+                                    : (siteRequiresJha ? "Soft Gate: Checked in RED until Meeting & JHA are completed" : "Soft Gate: Checked in RED until Morning Meeting is completed")
                                 }
                                 className={`p-2 text-center border-r border-[var(--color-brand-border)] cursor-pointer font-black text-sm select-none ${
                                   isClearedGreen
@@ -898,12 +930,20 @@ export default function DailySafetyCheckManager({
                     .filter(({ worker }) => worker.worker_type === "SUB")
                     .map(({ worker, idx }) => {
                       const spans = computeRowSpans(orderedWindows, worker.window_checks || {});
+                      const subStatus = complianceMap[worker.worker_id || `idx-${idx}`] || { hasMeeting: false, hasJha: false, jhaCount: 0 };
                       return (
                         <tr key={`sub-${idx}`} className="bg-yellow-500/5 hover:bg-yellow-500/10">
                           <td className="p-2.5 border-r border-[var(--color-brand-border)] font-bold text-yellow-300 uppercase text-xs flex justify-between items-center">
                             <span>
                               {worker.worker_name}
-                              <span className="block text-[9px] font-normal text-slate-400">{worker.craft_role}</span>
+                              <span className="block text-[9px] font-normal text-slate-400">
+                                {worker.craft_role}
+                                {siteRequiresJha && subStatus.jhaCount > 0 && (
+                                  <span className="ml-1.5 text-emerald-300 font-bold">
+                                    • {subStatus.jhaCount} {subStatus.jhaCount === 1 ? "JHA" : "JHAs"}
+                                  </span>
+                                )}
+                              </span>
                             </span>
                             <button
                               type="button"

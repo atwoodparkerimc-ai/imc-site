@@ -46,6 +46,7 @@ import ManagerMorningReadinessStrip from "./_components/ManagerMorningReadinessS
 import SafetyMeetingsInsightsPanel from "./_components/SafetyMeetingsInsightsPanel";
 import OperatorCertRadarPanel from "./_components/OperatorCertRadarPanel";
 import RewardsPulseStrip from "./_components/RewardsPulseStrip";
+import AdminSettingsPanel from "./_components/AdminSettingsPanel";
 
 const SUPER_ADMIN_EMAIL = "atwoodparkerimc@gmail.com";
 
@@ -220,6 +221,7 @@ export default function ManagerDashboard() {
   const [currentUserEmail, setCurrentUserEmail] = useState<string | null>(null);
   const [locations, setLocations] = useState<string[]>([]);
   const [selectedLocation, setSelectedLocation] = useState<string>("ALL");
+  const [favoriteLocation, setFavoriteLocation] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [consoleError, setConsoleError] = useState<string | null>(null);
 
@@ -290,10 +292,15 @@ export default function ManagerDashboard() {
         const role = profile?.role?.toLowerCase() || 'employee';
         const superAdminCheck = user.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
 
-        // Lock Gaffney users immediately to their assigned location
+        // Lock Gaffney users immediately to their assigned location, otherwise apply saved favorite
         const userLoc = (profile?.location || "").trim();
+        const savedFavLoc = (profile?.favorite_location || "").trim();
+        setFavoriteLocation(savedFavLoc || null);
+
         if (!superAdminCheck && userLoc.toLowerCase().includes("gaffney")) {
           setSelectedLocation(userLoc);
+        } else if (savedFavLoc) {
+          setSelectedLocation(savedFavLoc);
         }
 
         // Allow Managers, Admins, Superadmins, and Foremen
@@ -706,6 +713,8 @@ export default function ManagerDashboard() {
     if (isSuperAdmin) {
       tabs.push({ id: 'client_activity', label: 'Client Activity' });
     }
+
+    tabs.push({ id: 'settings', label: 'Settings' });
 
     return tabs;
   }, [isForeman, isGaffneyLocked, isSuperAdmin]);
@@ -1229,6 +1238,27 @@ export default function ManagerDashboard() {
             <ClientActivityTracker
               supabase={supabase}
               onOpenProvisionModal={() => setIsAddClientOpen(true)}
+            />
+          </div>
+        )}
+
+        {/* SETTINGS TAB */}
+        {!isGaffneyLocked && (
+          <div className={activeTab === 'settings' ? 'block print:hidden space-y-4 sm:space-y-6' : 'hidden'}>
+            <AdminSettingsPanel
+              supabase={supabase}
+              currentUserId={currentUserId}
+              locations={visibleLocations}
+              selectedLocation={effectiveSelectedLocation}
+              favoriteLocation={favoriteLocation}
+              isGaffneyLocked={isGaffneyLocked}
+              onFavoriteSaved={(newFav) => {
+                setFavoriteLocation(newFav);
+                setSelectedLocation(newFav || "ALL");
+                setCurrentUserProfile((prev) =>
+                  prev ? { ...prev, favorite_location: newFav } : prev
+                );
+              }}
             />
           </div>
         )}
