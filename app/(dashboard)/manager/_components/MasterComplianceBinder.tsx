@@ -254,7 +254,7 @@ export default function MasterComplianceBinder({
 
     try {
       const records = await fetchAllSelectedRecords();
-      printMasterComplianceBinder({
+      const count = await printMasterComplianceBinder({
         location: activeLocation,
         startDate,
         endDate,
@@ -263,7 +263,7 @@ export default function MasterComplianceBinder({
         jhaSignatureScope,
         records,
       });
-      setFeedback({ message: "Print preview generated successfully.", isError: false });
+      setFeedback({ message: `Compiled and downloaded PDF binder (${count} verified records).`, isError: false });
     } catch (err: any) {
       console.error("Failed to compile master binder:", err);
       setFeedback({ message: `Compilation fault: ${err.message || "Network issue"}`, isError: true });

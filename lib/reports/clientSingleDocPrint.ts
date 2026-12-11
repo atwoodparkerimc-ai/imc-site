@@ -1,3 +1,4 @@
+import { createClient } from "@/utils/supabase/client";
 import { getSiteDateStr } from "@/lib/time/siteTime";
 // lib/reports/clientSingleDocPrint.ts
 import { PDFDocument } from "pdf-lib";
@@ -119,9 +120,14 @@ export async function openClientJobPacketPdf(packet: ClientJobPacketGroup): Prom
     wrapSingleDocHtml(renderSingleClientDocInnerHtml(doc))
   );
 
-  const res = await fetch("/api/generate-binder", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
+  const sb = createClient();
+      const { data: { session } } = await sb.auth.getSession();
+      const res = await fetch("/api/generate-binder", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
     body: JSON.stringify({ htmlDocuments: htmlPages }),
   });
 
@@ -179,9 +185,14 @@ export async function openSingleClientDocumentPdf(doc: ClientNormalizedDocument)
 
   const fullHtml = wrapSingleDocHtml(innerHtml);
 
-  const res = await fetch("/api/generate-binder", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
+  const sb = createClient();
+      const { data: { session } } = await sb.auth.getSession();
+      const res = await fetch("/api/generate-binder", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
     body: JSON.stringify({ htmlDocuments: [fullHtml] }),
   });
 

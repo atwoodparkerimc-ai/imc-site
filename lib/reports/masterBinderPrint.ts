@@ -1,3 +1,4 @@
+import { createClient } from "@/utils/supabase/client";
 import { formatSiteDateTime, formatSiteDate } from "@/lib/time/siteTime";
 // lib/reports/masterBinderPrint.ts
 import { renderDualBrandHeaderRightHtml, DUAL_BRAND_PRINT_CSS } from "@/lib/reports/bridgeBrandPrint";
@@ -552,9 +553,14 @@ export async function printMasterComplianceBinder(payload: MasterBinderPayload):
         detail: `Processing forms ${Math.max(1, i)}–${Math.min(htmlDocuments.length - 1, i + CHUNK_SIZE - 1)} of ${totalRecords} total records...`,
       });
 
+      const sb = createClient();
+      const { data: { session } } = await sb.auth.getSession();
       const res = await fetch("/api/generate-binder", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify({ htmlDocuments: chunk }),
       });
 
