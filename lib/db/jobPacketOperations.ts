@@ -731,14 +731,24 @@ export async function bundleAndReleaseHostPacket(
     return { success: false, error: "Select at least one JHA to verify and release." };
   }
 
-  const todayCode = getSiteDateStr().replace(/-/g, "");
+  const siteLoc = params.location || params.jhas[0].location || "Nestle Springville";
+  const todayCode = getSiteDateStr(siteLoc).replace(/-/g, "");
+  const prefix = `HOST-${todayCode}-`;
 
-  const { count } = await supabase
+  const { data: existingToday } = await supabase
     .from("host_permit_packets")
-    .select("id", { count: "exact", head: true });
+    .select("packet_code")
+    .like("packet_code", `${prefix}%`);
 
-  const seq = String((count || 0) + 1).padStart(2, "0");
-  const packetCode = `HOST-${todayCode}-${seq}`;
+  let maxSeq = 0;
+  for (const row of existingToday || []) {
+    const tail = String(row.packet_code || "").slice(prefix.length);
+    const num = parseInt(tail, 10);
+    if (!Number.isNaN(num) && num > maxSeq) maxSeq = num;
+  }
+
+  const seq = String(maxSeq + 1).padStart(2, "0");
+  const packetCode = `${prefix}${seq}`;
   const nowIso = new Date().toISOString();
 
   const { data: hostPkt, error: hpErr } = await supabase
@@ -787,7 +797,28 @@ export async function bundleAndReleaseHostPacket(
     .upsert(signoffRows, { onConflict: "jha_id" });
 
   if (sErr) {
-    return { success: false, error: sErr.message };
+    // Fallback if jha_id lacks a unique constraint: update existing or insert per JHA
+    for (const row of signoffRows) {
+      const { data: existingSignoff } = await supabase
+        .from("jha_packet_signoffs")
+        .select("id")
+        .eq("jha_id", row.jha_id)
+        .limit(1)
+        .maybeSingle();
+
+      if (existingSignoff?.id) {
+        const { error: upErr } = await supabase
+          .from("jha_packet_signoffs")
+          .update(row)
+          .eq("id", existingSignoff.id);
+        if (upErr) return { success: false, error: upErr.message };
+      } else {
+        const { error: inErr } = await supabase
+          .from("jha_packet_signoffs")
+          .insert(row);
+        if (inErr) return { success: false, error: inErr.message };
+      }
+    }
   }
 
   return { success: true, packetCode };

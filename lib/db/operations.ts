@@ -1867,6 +1867,43 @@ export async function getJhaAcknowledgments(
   return data || [];
 }
 
+async function attachTodayToolChecksToJha(
+  supabase: any,
+  userId: string,
+  jhaId: string,
+  todayDate: string
+): Promise<void> {
+  const { data: todayTools, error: fetchErr } = await supabase
+    .from("daily_tool_inspections")
+    .select("id, jha_id, linked_jha_ids")
+    .eq("user_id", userId)
+    .eq("inspection_date", todayDate);
+
+  if (fetchErr) {
+    console.warn("Unable to load today tool checks for JHA link:", fetchErr.message);
+    return;
+  }
+
+  for (const tc of todayTools || []) {
+    const existingArr = Array.isArray(tc.linked_jha_ids) ? tc.linked_jha_ids : [];
+    const merged = Array.from(
+      new Set([...(tc.jha_id ? [tc.jha_id] : []), ...existingArr, jhaId])
+    );
+    const { error: updateErr } = await supabase
+      .from("daily_tool_inspections")
+      .update({
+        jha_id: tc.jha_id || jhaId,
+        linked_jha_ids: merged,
+        assignment_status: "LINKED",
+      })
+      .eq("id", tc.id);
+
+    if (updateErr) {
+      console.warn("Unable to auto-link tool check to JHA:", updateErr.message);
+    }
+  }
+}
+
 /** 9. Sign Daily JHA */
 export async function signDailyJha(
   supabase: any,
@@ -1876,7 +1913,7 @@ export async function signDailyJha(
   location: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const todayDate = getSiteDateStr();
+    const todayDate = getSiteDateStr(location);
     const nowIso = new Date().toISOString();
 
     const payload = {
@@ -1904,25 +1941,7 @@ export async function signDailyJha(
 
     if (error) return { success: false, error: error.message };
 
-    // Auto-attach today's existing tool check (if any) to this newly signed JHA
-    const { data: todayTools } = await supabase
-      .from("daily_tool_inspections")
-      .select("id, jha_id, linked_jha_ids")
-      .eq("user_id", userId)
-      .eq("inspection_date", todayDate);
-
-    for (const tc of todayTools || []) {
-      const existingArr = Array.isArray(tc.linked_jha_ids) ? tc.linked_jha_ids : [];
-      const merged = Array.from(new Set([...(tc.jha_id ? [tc.jha_id] : []), ...existingArr, jhaId]));
-      await supabase
-        .from("daily_tool_inspections")
-        .update({
-          jha_id: tc.jha_id || jhaId,
-          linked_jha_ids: merged,
-          assignment_status: "LINKED",
-        })
-        .eq("id", tc.id);
-    }
+    await attachTodayToolChecksToJha(supabase, userId, jhaId, todayDate);
 
     return { success: true };
   } catch (err: any) {
@@ -1930,23 +1949,32 @@ export async function signDailyJha(
   }
 }
 
-/** 10. Check today's signed JHAs for employee view */
+/** 10. Check today's signed JHAs for employee view (site-date anchored, not UTC midnight) */
 export async function getUserSignedJhaIdsToday(
   supabase: any,
-  userId: string
+  userId: string,
+  location?: string
 ): Promise<string[]> {
   try {
-    const today = getSiteDateStr();
-    const startOfDay = `${today}T00:00:00.000Z`;
+    const today = getSiteDateStr(location);
 
     const { data, error } = await supabase
       .from("jha_acknowledgments")
-      .select("jha_id")
+      .select("jha_id, sign_date, signed_at")
       .eq("user_id", userId)
-      .gte("signed_at", startOfDay);
+      .order("signed_at", { ascending: false })
+      .limit(50);
 
     if (error) return [];
-    return (data || []).map((row: any) => row.jha_id);
+    const matched = (data || [])
+      .filter((row: any) => {
+        if (row.sign_date) return String(row.sign_date).slice(0, 10) === today;
+        if (row.signed_at) return getSiteDateStr(location, row.signed_at) === today;
+        return false;
+      })
+      .map((row: any) => row.jha_id);
+
+    return Array.from(new Set(matched));
   } catch (err) {
     return [];
   }
@@ -1962,7 +1990,7 @@ export async function signSubcontractorDailyJha(
   workerNames: string[]
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const todayDate = getSiteDateStr();
+    const todayDate = getSiteDateStr(location);
     const nowIso = new Date().toISOString();
 
     const rows = workerNames.map((name) => ({
@@ -1976,9 +2004,12 @@ export async function signSubcontractorDailyJha(
 
     const { error } = await supabase
       .from("jha_acknowledgments")
-      .insert(rows);
+      .upsert(rows, { onConflict: "jha_id,user_id,employee_name,sign_date" });
 
     if (error) return { success: false, error: error.message };
+
+    await attachTodayToolChecksToJha(supabase, subcontractorUserId, jhaId, todayDate);
+
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Failed to sign" };
@@ -2333,6 +2364,9 @@ export async function appendToolsToTodayInspection(
 
     const activeLocation = profile?.location || locationFallback;
 
+    const signedIdsToday = await getUserSignedJhaIdsToday(supabase, userId, activeLocation);
+    const bridgeRef = await generateNextBridgeRef(supabase, "daily_tool_inspections", "TC", today);
+
     const { error: insertErr } = await supabase
       .from("daily_tool_inspections")
       .insert({
@@ -2343,6 +2377,10 @@ export async function appendToolsToTodayInspection(
         tape_color_verified: "ORANGE & YELLOW",
         tools_inspected: newTools.map((t) => t.trim()),
         signed_at: nowIso,
+        jha_id: signedIdsToday[0] || null,
+        linked_jha_ids: signedIdsToday,
+        bridge_ref_number: bridgeRef,
+        assignment_status: signedIdsToday.length > 0 ? "LINKED" : "UNASSIGNED_PENDING",
       });
 
     if (insertErr) throw insertErr;

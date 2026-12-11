@@ -1252,6 +1252,7 @@ export default function ManagerDashboard() {
               selectedLocation={effectiveSelectedLocation}
               favoriteLocation={favoriteLocation}
               isGaffneyLocked={isGaffneyLocked}
+              isSuperAdmin={isSuperAdmin}
               onFavoriteSaved={(newFav) => {
                 setFavoriteLocation(newFav);
                 setSelectedLocation(newFav || "ALL");

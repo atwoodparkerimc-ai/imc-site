@@ -69,6 +69,7 @@ export default function ClientInsightsPage() {
         setCredentialRows(creds);
 
         const todayMt = toSiteDateStr(new Date(), profile?.location);
+        const hostLiveEnabled = items.some((d) => Boolean(d.hostLiveMode));
         const jhaIds = items.filter((d) => d.docType === "jhas").map((d) => d.sourceId);
         if (jhaIds.length > 0) {
           const { data: ackRows } = await supabase
@@ -81,7 +82,7 @@ export default function ClientInsightsPage() {
             const mtDate = row.signed_at
               ? toSiteDateStr(row.signed_at, profile?.location)
               : row.sign_date || "";
-            if (mtDate && mtDate < todayMt) {
+            if (mtDate && (hostLiveEnabled || mtDate < todayMt)) {
               validDates.push(mtDate);
             }
           });

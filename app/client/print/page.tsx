@@ -7,6 +7,7 @@ import { createClient } from "@/utils/supabase/client";
 import { useClientPortal } from "../layout";
 import {
   fetchClientPortalDocuments,
+  getHostLiveDataEnabled,
   getMountainTodayDateStr,
   getMountainCurrentMonthStartStr,
   logClientActivity,
@@ -38,8 +39,10 @@ export default function ClientPrintCenterPage() {
   const { profile, userEmail, displayName } = useClientPortal();
 
   const siteLoc = profile?.location || "Nestle Springville";
+  const todaySiteMt = useMemo(() => getSiteDateStr(siteLoc), [siteLoc]);
   const yesterdayMt = useMemo(() => getYesterdaySiteStr(siteLoc), [siteLoc]);
   const [allDocs, setAllDocs] = useState<ClientNormalizedDocument[]>([]);
+  const [hostLiveMode, setHostLiveMode] = useState<boolean>(false);
   const [loadingDocs, setLoadingDocs] = useState<boolean>(true);
 
   const [startDate, setStartDate] = useState<string>(yesterdayMt);
@@ -53,8 +56,16 @@ export default function ClientPrintCenterPage() {
   useEffect(() => {
     async function load() {
       try {
-        const items = await fetchClientPortalDocuments(supabase, siteLoc);
+        const [items, liveEnabled] = await Promise.all([
+          fetchClientPortalDocuments(supabase, siteLoc),
+          getHostLiveDataEnabled(supabase),
+        ]);
         setAllDocs(items);
+        const isLive = liveEnabled || items.some((d) => Boolean(d.hostLiveMode));
+        setHostLiveMode(isLive);
+        if (isLive) {
+          setEndDate(todaySiteMt);
+        }
       } catch (err) {
         console.error("Failed to load printable records:", err);
       } finally {
@@ -62,7 +73,9 @@ export default function ClientPrintCenterPage() {
       }
     }
     load();
-  }, [supabase, siteLoc]);
+  }, [supabase, siteLoc, todaySiteMt]);
+
+  const effectiveMaxDate = hostLiveMode ? todaySiteMt : yesterdayMt;
 
   const handlePreset = (preset: "YESTERDAY" | "LAST_7" | "LAST_30" | "PRIOR_MONTH") => {
     const now = new Date();
@@ -71,10 +84,10 @@ export default function ClientPrintCenterPage() {
       setEndDate(yesterdayMt);
     } else if (preset === "LAST_7") {
       setStartDate(getSiteOffsetDateStr(-7, siteLoc));
-      setEndDate(yesterdayMt);
+      setEndDate(effectiveMaxDate);
     } else if (preset === "LAST_30") {
       setStartDate(getSiteOffsetDateStr(-30, siteLoc));
-      setEndDate(yesterdayMt);
+      setEndDate(effectiveMaxDate);
     } else if (preset === "PRIOR_MONTH") {
       const firstOfThisMonth = new Date(now.getFullYear(), now.getMonth(), 1);
       const lastOfPrevMonth = new Date(firstOfThisMonth.getTime() - 86400000);
@@ -95,6 +108,11 @@ export default function ClientPrintCenterPage() {
     );
   };
 
+  const allowLiveData = useMemo(
+    () => hostLiveMode || allDocs.some((d) => Boolean(d.hostLiveMode)),
+    [hostLiveMode, allDocs]
+  );
+
   const matchingCount = useMemo(() => {
     const todayMt = getMountainTodayDateStr();
     const currentMonthStartMt = getMountainCurrentMonthStartStr();
@@ -102,11 +120,11 @@ export default function ClientPrintCenterPage() {
     return allDocs.filter((doc) => {
       if (!selectedTypes.includes(doc.docType)) return false;
       if (doc.date < startDate || doc.date > endDate) return false;
-      if (doc.date >= todayMt) return false;
-      if (doc.docType === "risk_predictions" && doc.date >= currentMonthStartMt) return false;
+      if (!allowLiveData && doc.date >= todayMt) return false;
+      if (!allowLiveData && doc.docType === "risk_predictions" && doc.date >= currentMonthStartMt) return false;
       return true;
     }).length;
-  }, [allDocs, selectedTypes, startDate, endDate]);
+  }, [allDocs, selectedTypes, startDate, endDate, allowLiveData]);
 
   const handleCompilePdf = async () => {
     if (selectedTypes.length === 0) {
@@ -125,6 +143,7 @@ export default function ClientPrintCenterPage() {
         endDate,
         jhaSignatureScope,
         clientUserName: displayName,
+        allowLiveData,
       });
 
       setFeedback({
@@ -234,7 +253,7 @@ export default function ClientPrintCenterPage() {
               <span className="text-[10px] uppercase text-slate-400 block mb-1">From Date</span>
               <input
                 type="date"
-                max={yesterdayMt}
+                max={effectiveMaxDate}
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
                 className="w-full min-h-[40px] px-3 bg-[#131720] border border-slate-700 text-xs text-white rounded-sm"
@@ -244,7 +263,7 @@ export default function ClientPrintCenterPage() {
               <span className="text-[10px] uppercase text-slate-400 block mb-1">To Date</span>
               <input
                 type="date"
-                max={yesterdayMt}
+                max={effectiveMaxDate}
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
                 className="w-full min-h-[40px] px-3 bg-[#131720] border border-slate-700 text-xs text-white rounded-sm"

@@ -6,12 +6,8 @@ import { Resend } from "resend";
 const resendApiKey = process.env.RESEND_API_KEY;
 const resend = resendApiKey ? new Resend(resendApiKey) : null;
 
-// Allow large multi-page PDF attachments
-export const config = {
-  api: {
-    bodyParser: false,
-  },
-};
+// Allow up to 60s for large multi-page PDF attachments
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   try {

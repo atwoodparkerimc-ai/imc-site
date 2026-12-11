@@ -2,6 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { SupabaseClient } from "@supabase/supabase-js";
+import {
+  getHostLiveDataEnabled,
+  setHostLiveDataEnabled,
+} from "@/lib/db/clientOperations";
 
 interface AdminSettingsPanelProps {
   supabase: SupabaseClient;
@@ -10,6 +14,7 @@ interface AdminSettingsPanelProps {
   selectedLocation: string;
   favoriteLocation: string | null;
   isGaffneyLocked?: boolean;
+  isSuperAdmin?: boolean;
   onFavoriteSaved: (newFavorite: string | null) => void;
 }
 
@@ -20,20 +25,54 @@ export default function AdminSettingsPanel({
   selectedLocation,
   favoriteLocation,
   isGaffneyLocked = false,
+  isSuperAdmin = false,
   onFavoriteSaved,
 }: AdminSettingsPanelProps) {
+  // --- Favorite Default Location State ---
   const initialDraft = favoriteLocation || "ALL";
   const [draftLocation, setDraftLocation] = useState<string>(initialDraft);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
+  // --- Super-Admin Host Data Release Control State ---
+  const [savedHostLive, setSavedHostLive] = useState<boolean>(false);
+  const [draftHostLive, setDraftHostLive] = useState<boolean>(false);
+  const [isLoadingHostMode, setIsLoadingHostMode] = useState<boolean>(false);
+  const [isSavingHostMode, setIsSavingHostMode] = useState<boolean>(false);
+  const [hostErrorMsg, setHostErrorMsg] = useState<string | null>(null);
+  const [hostSuccessMsg, setHostSuccessMsg] = useState<string | null>(null);
+
   useEffect(() => {
     setDraftLocation(favoriteLocation || "ALL");
   }, [favoriteLocation]);
 
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    let mounted = true;
+
+    async function loadHostMode() {
+      setIsLoadingHostMode(true);
+      try {
+        const liveEnabled = await getHostLiveDataEnabled(supabase);
+        if (mounted) {
+          setSavedHostLive(liveEnabled);
+          setDraftHostLive(liveEnabled);
+        }
+      } finally {
+        if (mounted) setIsLoadingHostMode(false);
+      }
+    }
+
+    loadHostMode();
+    return () => {
+      mounted = false;
+    };
+  }, [isSuperAdmin, supabase]);
+
   const normalizedCurrentSaved = favoriteLocation || "ALL";
   const hasUnsavedChanges = draftLocation !== normalizedCurrentSaved;
+  const hasUnsavedHostMode = draftHostLive !== savedHostLive;
 
   const handleSave = async () => {
     if (isGaffneyLocked || !currentUserId) return;
@@ -67,12 +106,35 @@ export default function AdminSettingsPanel({
     }
   };
 
+  const handleSaveHostMode = async () => {
+    if (!isSuperAdmin) return;
+
+    setIsSavingHostMode(true);
+    setHostErrorMsg(null);
+    setHostSuccessMsg(null);
+
+    const res = await setHostLiveDataEnabled(supabase, draftHostLive, currentUserId);
+
+    if (res.success) {
+      setSavedHostLive(draftHostLive);
+      setHostSuccessMsg(
+        draftHostLive
+          ? "LIVE DATA ENABLED — Host portal now shows newly created forms and same-day sign-offs immediately."
+          : "TIME HOLD RESTORED — Host portal is locked back to prior-day forms (12:00 AM cutoff) and prior-month Risk Prediction Audits."
+      );
+    } else {
+      setHostErrorMsg(res.error || "Failed to update Host visibility mode.");
+    }
+
+    setIsSavingHostMode(false);
+  };
+
   const selectableLocations = locations.filter((loc) => loc && loc !== "ALL");
 
   return (
     <div className="space-y-4 sm:space-y-6 font-mono text-slate-100 select-none pb-12">
+      {/* CARD 1: FAVORITE DEFAULT LOCATION */}
       <section className="border rounded-sm bg-[var(--color-brand-card)] border-[var(--color-brand-border)] p-4 sm:p-6 shadow-md">
-        {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--color-brand-border)] pb-4 mb-5">
           <div>
             <h2 className="text-base sm:text-lg font-black uppercase tracking-wider text-white flex items-center gap-2">
@@ -104,7 +166,6 @@ export default function AdminSettingsPanel({
           </div>
         </div>
 
-        {/* Feedback Banners */}
         {errorMsg && (
           <div className="mb-4 p-3 rounded-sm border border-[#FF3B5C]/50 bg-[#FF3B5C]/10 text-xs font-bold text-[#FF3B5C] uppercase tracking-wider">
             [SAVE ERROR] {errorMsg}
@@ -117,7 +178,6 @@ export default function AdminSettingsPanel({
           </div>
         )}
 
-        {/* Locked State vs Selector Grid */}
         {isGaffneyLocked ? (
           <div className="p-4 rounded-sm border border-amber-500/40 bg-[var(--color-brand-bg)] text-xs text-amber-300 font-bold uppercase tracking-wider">
             Your account is scoped strictly to {selectedLocation}. Site switching is locked for this profile.
@@ -125,7 +185,6 @@ export default function AdminSettingsPanel({
         ) : (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {/* Company-Wide Option */}
               <button
                 type="button"
                 onClick={() => {
@@ -170,7 +229,6 @@ export default function AdminSettingsPanel({
                 </svg>
               </button>
 
-              {/* Specific Job Sites */}
               {selectableLocations.map((loc) => {
                 const isSelected = draftLocation === loc;
                 const isSavedDefault =
@@ -225,7 +283,6 @@ export default function AdminSettingsPanel({
               })}
             </div>
 
-            {/* Footer Controls */}
             <div className="mt-6 pt-4 border-t border-[var(--color-brand-border)] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
               <p className="text-[11px] text-slate-400">
                 You can still temporarily switch sites anytime using the top <span className="text-slate-200 font-bold">ACTIVE LOCATION</span> dropdown.
@@ -243,6 +300,173 @@ export default function AdminSettingsPanel({
           </>
         )}
       </section>
+
+      {/* CARD 2: SUPER-ADMIN ONLY HOST PORTAL TIME HOLD CONTROL */}
+      {isSuperAdmin && (
+        <section className="border rounded-sm bg-[var(--color-brand-card)] border-amber-500/40 p-4 sm:p-6 shadow-md">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--color-brand-border)] pb-4 mb-5">
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base sm:text-lg font-black uppercase tracking-wider text-white flex items-center gap-2">
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="text-amber-300 shrink-0"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <polyline points="12 6 12 12 16 14" />
+                  </svg>
+                  <span>Host Portal Data Release Control</span>
+                </h2>
+                <span className="px-2 py-0.5 rounded-sm border border-amber-400/50 bg-amber-400/10 text-amber-300 text-[10px] font-black uppercase tracking-widest">
+                  Super Admin Only
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 mt-1">
+                Control whether the Host portal enforces the standard midnight time hold or displays newly created forms live in real time.
+              </p>
+            </div>
+
+            <div
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-sm border text-[11px] font-black uppercase tracking-wider self-start sm:self-auto whitespace-nowrap ${
+                savedHostLive
+                  ? "border-[var(--color-brand-green,#00ff9d)]/50 bg-[var(--color-brand-green,#00ff9d)]/10 text-[var(--color-brand-green,#00ff9d)]"
+                  : "border-amber-400/50 bg-amber-400/10 text-amber-300"
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  savedHostLive
+                    ? "bg-[var(--color-brand-green,#00ff9d)] animate-pulse"
+                    : "bg-amber-300"
+                }`}
+              />
+              <span>
+                {isLoadingHostMode
+                  ? "Checking..."
+                  : savedHostLive
+                  ? "Live Data Active"
+                  : "Time Hold Active"}
+              </span>
+            </div>
+          </div>
+
+          {hostErrorMsg && (
+            <div className="mb-4 p-3 rounded-sm border border-[#FF3B5C]/50 bg-[#FF3B5C]/10 text-xs font-bold text-[#FF3B5C] uppercase tracking-wider">
+              [HOST CONTROL ERROR] {hostErrorMsg}
+            </div>
+          )}
+
+          {hostSuccessMsg && (
+            <div className="mb-4 p-3 rounded-sm border border-[var(--color-brand-green,#00ff9d)]/50 bg-[var(--color-brand-green,#00ff9d)]/10 text-xs font-bold text-[var(--color-brand-green,#00ff9d)] uppercase tracking-wider">
+              [UPDATED] {hostSuccessMsg}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* OPTION A: HOLD IN PLACE */}
+            <button
+              type="button"
+              disabled={isLoadingHostMode}
+              onClick={() => {
+                setDraftHostLive(false);
+                setHostSuccessMsg(null);
+                setHostErrorMsg(null);
+              }}
+              className={`p-4 rounded-sm border text-left transition-all cursor-pointer flex items-start justify-between gap-3 ${
+                !draftHostLive
+                  ? "border-amber-400 bg-amber-400/10 ring-1 ring-amber-400"
+                  : "border-[var(--color-brand-border)] bg-[var(--color-brand-bg)] hover:border-slate-500"
+              }`}
+            >
+              <div>
+                <div className="text-xs font-black uppercase tracking-wider text-white">
+                  Time Hold Active (Standard)
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+                  Daily forms stay held until 12:00 AM site time (next day), and Risk Prediction Audits release on the 1st of the following month.
+                </p>
+                {!savedHostLive && !isLoadingHostMode && (
+                  <span className="inline-block mt-2 px-2 py-0.5 rounded-sm bg-amber-400/15 text-amber-300 text-[10px] font-bold uppercase tracking-widest">
+                    Active Mode
+                  </span>
+                )}
+              </div>
+              <span
+                className={`w-4 h-4 rounded-full border-2 shrink-0 mt-0.5 flex items-center justify-center ${
+                  !draftHostLive ? "border-amber-300" : "border-slate-600"
+                }`}
+              >
+                {!draftHostLive && (
+                  <span className="w-2 h-2 rounded-full bg-amber-300" />
+                )}
+              </span>
+            </button>
+
+            {/* OPTION B: LIVE DATA */}
+            <button
+              type="button"
+              disabled={isLoadingHostMode}
+              onClick={() => {
+                setDraftHostLive(true);
+                setHostSuccessMsg(null);
+                setHostErrorMsg(null);
+              }}
+              className={`p-4 rounded-sm border text-left transition-all cursor-pointer flex items-start justify-between gap-3 ${
+                draftHostLive
+                  ? "border-[var(--color-brand-green,#00ff9d)] bg-[var(--color-brand-green,#00ff9d)]/10 ring-1 ring-[var(--color-brand-green,#00ff9d)]"
+                  : "border-[var(--color-brand-border)] bg-[var(--color-brand-bg)] hover:border-slate-500"
+              }`}
+            >
+              <div>
+                <div className="text-xs font-black uppercase tracking-wider text-white">
+                  Live Data Mode (No Hold)
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+                  Host portal immediately displays admin-submitted packets, linked inspections, same-day crew sign-offs, and current-month audits without waiting for the midnight cutoff.
+                </p>
+                {savedHostLive && !isLoadingHostMode && (
+                  <span className="inline-block mt-2 px-2 py-0.5 rounded-sm bg-[var(--color-brand-green,#00ff9d)]/15 text-[var(--color-brand-green,#00ff9d)] text-[10px] font-bold uppercase tracking-widest">
+                    Active Mode
+                  </span>
+                )}
+              </div>
+              <span
+                className={`w-4 h-4 rounded-full border-2 shrink-0 mt-0.5 flex items-center justify-center ${
+                  draftHostLive
+                    ? "border-[var(--color-brand-green,#00ff9d)]"
+                    : "border-slate-600"
+                }`}
+              >
+                {draftHostLive && (
+                  <span className="w-2 h-2 rounded-full bg-[var(--color-brand-green,#00ff9d)]" />
+                )}
+              </span>
+            </button>
+          </div>
+
+          <div className="mt-6 pt-4 border-t border-[var(--color-brand-border)] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <p className="text-[11px] text-slate-400">
+              Takes effect immediately on the next Host portal refresh or page load.
+            </p>
+
+            <button
+              type="button"
+              onClick={handleSaveHostMode}
+              disabled={!hasUnsavedHostMode || isSavingHostMode || isLoadingHostMode}
+              className="min-h-[44px] px-5 py-2.5 rounded-sm bg-amber-400 text-black text-xs font-black uppercase tracking-wider hover:bg-white transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.98]"
+            >
+              {isSavingHostMode ? "Updating..." : "Apply Host Visibility Mode"}
+            </button>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

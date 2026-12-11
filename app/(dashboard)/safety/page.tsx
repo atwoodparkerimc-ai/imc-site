@@ -261,11 +261,10 @@ export default function SafetyMeetingPage() {
       const userLoc = currentUserProfile?.location?.trim() || "Springville Shop";
 
       if (isSpringvilleSite && selectedJhaIds.length > 0) {
-        const jhaResults = await Promise.all(
-          selectedJhaIds.map((jhaId) =>
-            signDailyJha(supabase, jhaId, user.id, empName, userLoc)
-          )
-        );
+        const jhaResults: Array<{ success: boolean; error?: string }> = [];
+        for (const jhaId of selectedJhaIds) {
+          jhaResults.push(await signDailyJha(supabase, jhaId, user.id, empName, userLoc));
+        }
         const failedJha = jhaResults.find((r) => !r.success);
         if (failedJha) {
           setTerminalFeedback({

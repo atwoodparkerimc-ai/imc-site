@@ -209,16 +209,20 @@ export async function printClientFilteredBinder(params: {
   endDate: string;
   jhaSignatureScope: JhaSignatureScope;
   clientUserName: string;
+  allowLiveData?: boolean;
   onProgress?: (progress: BinderCompileProgress) => void;
 }): Promise<number> {
   const todayMt = getMountainTodayDateStr();
   const currentMonthStartMt = getMountainCurrentMonthStartStr();
+  const allowLive =
+    Boolean(params.allowLiveData) ||
+    params.allDocs.some((d) => Boolean(d.hostLiveMode));
 
   const eligibleDocs = params.allDocs.filter((doc) => {
     if (!params.selectedFormTypes.includes(doc.docType)) return false;
     if (doc.date < params.startDate || doc.date > params.endDate) return false;
-    if (doc.date >= todayMt) return false;
-    if (doc.docType === "risk_predictions" && doc.date >= currentMonthStartMt) return false;
+    if (!allowLive && doc.date >= todayMt) return false;
+    if (!allowLive && doc.docType === "risk_predictions" && doc.date >= currentMonthStartMt) return false;
     return true;
   });
 
@@ -228,7 +232,7 @@ export async function printClientFilteredBinder(params: {
       .map((d) => ({
         jha: d.rawRecord,
         acks: (d.jhaAcks || []).filter((a) => {
-          if (!a.signed_at) return true;
+          if (allowLive || !a.signed_at) return true;
           const ackMt = getSiteDateStr(d.rawRecord?.location || "Nestle Springville", a.signed_at);
           return ackMt < todayMt;
         }),

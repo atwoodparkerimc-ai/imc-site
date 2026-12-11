@@ -95,6 +95,7 @@ export interface ClientNormalizedDocument {
   rawRecord: any;
   jhaAcks?: JhaAcknowledgmentRecord[];
   filing: ClientDocumentFiling | null;
+  hostLiveMode?: boolean;
 }
 
 export interface ClientActivityLogRecord {
@@ -169,9 +170,85 @@ export async function logClientActivity(
  * Fetches all completed past-day documents (strictly before 12:00 AM Mountain Time today)
  * and prior-month Risk Prediction Audits for Nestle Springville, joined with shared filing statuses.
  */
+/**
+ * Reads global Host portal time-hold override from Supabase.
+ * Defaults to false (standard 12:00 AM daily & prior-month Risk Prediction hold active).
+ */
+export async function getHostLiveDataEnabled(
+  supabase: SupabaseClient
+): Promise<boolean> {
+  try {
+    const { data, error } = await supabase
+      .from("host_portal_settings")
+      .select("host_live_data_enabled")
+      .eq("id", "global")
+      .maybeSingle();
+
+    if (error || !data) return false;
+    return Boolean(data.host_live_data_enabled);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Updates global Host portal time-hold override (Super-Admin-only via RLS).
+ */
+export async function setHostLiveDataEnabled(
+  supabase: SupabaseClient,
+  enabled: boolean,
+  userId?: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const { error } = await supabase
+      .from("host_portal_settings")
+      .upsert(
+        {
+          id: "global",
+          host_live_data_enabled: enabled,
+          updated_by: userId || null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "id" }
+      );
+
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Failed to update setting." };
+  }
+}
+
 export async function fetchClientPortalDocuments(supabase: SupabaseClient, siteLocation: string = "Nestle Springville"): Promise<ClientNormalizedDocument[]> { const cleanSite = (siteLocation || "Nestle Springville").trim(); const locPattern = `%${cleanSite}%`;
   const todayMt = getSiteDateStr(locPattern);
   const currentMonthStartMt = getSiteMonthStartStr(locPattern);
+  const hostLiveEnabled = await getHostLiveDataEnabled(supabase);
+
+  const jhasQuery = supabase
+    .from("daily_jhas")
+    .select("*, host_permit_packets(*)")
+    .ilike("location", locPattern)
+    .not("host_packet_id", "is", null);
+
+  if (!hostLiveEnabled) {
+    jhasQuery.lt("date", todayMt);
+  }
+  jhasQuery.order("date", { ascending: false });
+
+  const buildDailyTableQuery = (table: string, dateCol: string) => {
+    const q = supabase.from(table).select("*").ilike("location", locPattern);
+    if (!hostLiveEnabled) q.lt(dateCol, todayMt);
+    return q.order(dateCol, { ascending: false });
+  };
+
+  const riskQuery = supabase
+    .from("risk_prediction_audits")
+    .select("*")
+    .ilike("audited_location", locPattern);
+  if (!hostLiveEnabled) {
+    riskQuery.lt("audit_date", currentMonthStartMt);
+  }
+  riskQuery.order("audit_date", { ascending: false });
 
   const [
     jhasRes,
@@ -187,66 +264,20 @@ export async function fetchClientPortalDocuments(supabase: SupabaseClient, siteL
     filingsRes,
     signoffsRes,
   ] = await Promise.all([
-    supabase
-      .from("daily_jhas")
-      .select("*, host_permit_packets(*)")
-      .ilike("location", locPattern)
-      .not("host_packet_id", "is", null)
-      .lt("date", todayMt)
-      .order("date", { ascending: false }),
+    jhasQuery,
     supabase
       .from("jha_acknowledgments")
       .select("*")
       .ilike("location", locPattern)
       .order("signed_at", { ascending: true }),
-    supabase
-      .from("jha_grinder_inspections")
-      .select("*")
-      .ilike("location", locPattern)
-      .lt("inspection_date", todayMt)
-      .order("inspection_date", { ascending: false }),
-    supabase
-      .from("daily_tool_inspections")
-      .select("*")
-      .ilike("location", locPattern)
-      .lt("inspection_date", todayMt)
-      .order("inspection_date", { ascending: false }),
-    supabase
-      .from("daily_fork_truck_inspections")
-      .select("*")
-      .ilike("location", locPattern)
-      .lt("inspection_date", todayMt)
-      .order("inspection_date", { ascending: false }),
-    supabase
-      .from("daily_scissor_lift_inspections")
-      .select("*")
-      .ilike("location", locPattern)
-      .lt("inspection_date", todayMt)
-      .order("inspection_date", { ascending: false }),
-    supabase
-      .from("daily_boom_lift_inspections")
-      .select("*")
-      .ilike("location", locPattern)
-      .lt("inspection_date", todayMt)
-      .order("inspection_date", { ascending: false }),
-    supabase
-      .from("daily_ladder_inspections")
-      .select("*")
-      .ilike("location", locPattern)
-      .lt("inspection_date", todayMt)
-      .order("inspection_date", { ascending: false }),
-    supabase
-      .from("daily_fall_protection_inspections")
-      .select("*")
-      .ilike("location", locPattern)
-      .lt("inspection_date", todayMt)
-      .order("inspection_date", { ascending: false }),
-    supabase
-      .from("risk_prediction_audits")
-      .select("*")
-      .ilike("audited_location", locPattern)
-      .lt("audit_date", currentMonthStartMt)
-      .order("audit_date", { ascending: false }),
+    buildDailyTableQuery("jha_grinder_inspections", "inspection_date"),
+    buildDailyTableQuery("daily_tool_inspections", "inspection_date"),
+    buildDailyTableQuery("daily_fork_truck_inspections", "inspection_date"),
+    buildDailyTableQuery("daily_scissor_lift_inspections", "inspection_date"),
+    buildDailyTableQuery("daily_boom_lift_inspections", "inspection_date"),
+    buildDailyTableQuery("daily_ladder_inspections", "inspection_date"),
+    buildDailyTableQuery("daily_fall_protection_inspections", "inspection_date"),
+    riskQuery,
     supabase
       .from("client_document_filings")
       .select("*"),
@@ -270,7 +301,7 @@ export async function fetchClientPortalDocuments(supabase: SupabaseClient, siteL
   const acksByJha = new Map<string, JhaAcknowledgmentRecord[]>();
   ((acksRes.data as JhaAcknowledgmentRecord[]) || []).forEach((ack) => {
     const ackDateMt = ack.signed_at ? getSiteDateStr(cleanSite, ack.signed_at) : "";
-    if (ackDateMt && ackDateMt >= todayMt) return;
+    if (!hostLiveEnabled && ackDateMt && ackDateMt >= todayMt) return;
     if (!acksByJha.has(ack.jha_id)) acksByJha.set(ack.jha_id, []);
     acksByJha.get(ack.jha_id)!.push(ack);
   });
@@ -476,6 +507,7 @@ export async function fetchClientPortalDocuments(supabase: SupabaseClient, siteL
   const hostVisibleDocs = normalized.filter((doc) => {
     if (doc.docType === "jhas") return true;
     if (doc.docType === "risk_predictions") return true;
+    if (String(doc.rawRecord?.assignment_status || "").toUpperCase() === "STANDALONE_APPROVED") return true;
 
     const candidateJhaIds = Array.from(
       new Set([
@@ -486,6 +518,9 @@ export async function fetchClientPortalDocuments(supabase: SupabaseClient, siteL
     return candidateJhaIds.some((id) => releasedJhaIds.has(id));
   });
 
+  hostVisibleDocs.forEach((doc) => {
+    doc.hostLiveMode = hostLiveEnabled;
+  });
   hostVisibleDocs.sort((a, b) => b.date.localeCompare(a.date));
   return hostVisibleDocs;
 }
@@ -792,6 +827,7 @@ export function buildClientJobPackets(docs: ClientNormalizedDocument[]): {
   }
 
   const riskPredictionsByMonth = new Map<string, ClientNormalizedDocument[]>();
+  const standaloneByMonth = new Map<string, ClientNormalizedDocument[]>();
   const validJhaIdSet = new Set(jhaDocs.map((j) => j.sourceId));
   for (const item of nonJhaDocs) {
     if (item.docType === "risk_predictions") {
@@ -814,6 +850,13 @@ export function buildClientJobPackets(docs: ClientNormalizedDocument[]): {
         list.push(item);
         childrenByJhaId.set(targetJhaId, list);
       }
+    } else if (
+      String(item.rawRecord?.assignment_status || "").toUpperCase() === "STANDALONE_APPROVED"
+    ) {
+      const monthKey = (item.date || "").slice(0, 7) || "UNKNOWN";
+      const list = standaloneByMonth.get(monthKey) || [];
+      list.push(item);
+      standaloneByMonth.set(monthKey, list);
     }
   }
 
@@ -941,6 +984,64 @@ export function buildClientJobPackets(docs: ClientNormalizedDocument[]): {
       unfiledCount,
       isPartiallyFiled: filedCount > 0 && unfiledCount > 0,
       isFullyFiled: filedCount === rpDocs.length && rpDocs.length > 0,
+      sharedReference: sharedRef,
+      sharedReferences,
+    } as any);
+  }
+
+  // Build one clean packet per month for Standalone Approved Site Inspections (SA-YYYY-MM)
+  for (const [monthKey, saDocs] of standaloneByMonth.entries()) {
+    saDocs.sort((a, b) => b.date.localeCompare(a.date));
+    const filedCount = saDocs.filter((d) => Boolean(d.filing?.is_filed)).length;
+    const unfiledCount = saDocs.length - filedCount;
+    const sharedReferences = parsePermitReferences(
+      saDocs.flatMap((d) => parsePermitReferences(d.filing?.nestle_reference))
+    );
+    const sharedRef = formatPermitReferences(sharedReferences);
+
+    let monthLabel = monthKey;
+    if (/^\d{4}-\d{2}$/.test(monthKey)) {
+      const [y, m] = monthKey.split("-").map(Number);
+      monthLabel = new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString("en-US", {
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+    }
+
+    const workers = Array.from(
+      new Set(saDocs.map((d) => d.submittedBy).filter(Boolean))
+    );
+    const supervisorSummary =
+      workers.length <= 2
+        ? workers.join(", ") || "IMC Field Crew"
+        : `${workers.slice(0, 2).join(", ")} +${workers.length - 2} more`;
+
+    packets.push({
+      packetId: `sa-month-${monthKey}`,
+      bridgeRefNumber: `SA-${monthKey}`,
+      date: saDocs[0]?.date || `${monthKey}-01`,
+      title: `Standalone Site Inspections — ${monthLabel}`,
+      supervisor: supervisorSummary,
+      jhaStatus: "VERIFIED",
+      reopenReason: "",
+      reopenedByName: "",
+      reopenedAt: "",
+      imcSignoff: {
+        signedOffByName: "IMC Supervisor (Standalone)",
+        signedOffAt: "",
+        status: "ACTIVE",
+      },
+      jhaDoc: saDocs[0],
+      jhaDocs: [],
+      isStandalonePacket: true,
+      children: saDocs,
+      allDocs: saDocs,
+      totalCount: saDocs.length,
+      filedCount,
+      unfiledCount,
+      isPartiallyFiled: filedCount > 0 && unfiledCount > 0,
+      isFullyFiled: filedCount === saDocs.length && saDocs.length > 0,
       sharedReference: sharedRef,
       sharedReferences,
     } as any);
