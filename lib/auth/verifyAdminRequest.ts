@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 
-const SUPER_ADMIN_EMAIL = "parker@interwestmechanical.com";
+const SUPER_ADMIN_EMAIL = "atwoodparkerimc@gmail.com";
 
 function parseCookies(cookieHeader: string | null) {
   if (!cookieHeader) return [];
@@ -13,7 +13,7 @@ function parseCookies(cookieHeader: string | null) {
 
 export async function verifyAuthorizedCaller(
   req: Request,
-  allowedRoles: string[] = ["admin", "manager"]
+  allowedRoles: string[] = ["admin", "manager", "superadmin"]
 ) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
