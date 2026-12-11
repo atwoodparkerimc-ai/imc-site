@@ -2353,7 +2353,7 @@ export async function appendToolsToTodayInspection(
 
     // 3. If NO inspection exists yet (visiting worker) -> Auto-create the initial record for today
     const { data: profile } = await supabase
-      .from("user_profiles")
+      .from("profiles")
       .select("first_name, last_name, location")
       .eq("id", userId)
       .maybeSingle();

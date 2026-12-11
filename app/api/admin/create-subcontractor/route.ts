@@ -1,8 +1,14 @@
+import { verifyAuthorizedCaller } from "@/lib/auth/verifyAdminRequest";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 export async function POST(req: Request) {
   try {
+    const authCheck = await verifyAuthorizedCaller(req, ["admin", "manager"]);
+    if ("error" in authCheck) {
+      return NextResponse.json({ error: authCheck.error }, { status: authCheck.status });
+    }
+
     const { companyName, password, location } = await req.json();
 
     if (!companyName || !password) {

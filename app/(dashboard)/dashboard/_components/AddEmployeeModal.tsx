@@ -90,7 +90,7 @@ export default function AddEmployeeModal({
         throw new Error("Active session lost. Please log in again.");
       }
 
-      const res = await fetch("/api/admin/create-user", {
+      const res = await fetch("/api/admin/create-employee", {
         method: "POST",
         headers: { 
           "Content-Type": "application/json",

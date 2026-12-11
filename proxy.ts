@@ -5,7 +5,7 @@ const SUPER_ADMIN_EMAIL = "atwoodparkerimc@gmail.com";
 
 // Explicit paths that are ALWAYS private and require active login
 const PROTECTED_PREFIXES = [
-  "/dashboard",
+  "/dashboard", "/documents",
   "/safety",
   "/daily-jobs",
   "/reporting",

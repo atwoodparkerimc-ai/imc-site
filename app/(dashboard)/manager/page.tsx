@@ -277,6 +277,52 @@ export default function ManagerDashboard() {
     return locations;
   }, [isGaffneyLocked, lockedGaffneyLocation, locations]);
 
+  const fetchMasterData = async (activeUserId: string) => {
+    const masterData = await getManagerMasterData(supabase);
+
+    setAllUsers(masterData.allUsers);
+    setEmployees(masterData.activeTeam);
+    
+    if (masterData.activeTeam.length > 0 && !compUser) {
+      const userExists = masterData.activeTeam.some(u => u.id === activeUserId);
+      setCompUser(userExists ? activeUserId : masterData.activeTeam[0].id);
+    }
+
+    setRawAwards(masterData.awards);
+    setRawSafeActs(masterData.safeActs);
+    setRawMeetings(masterData.safetyMeetings);
+    setRequisitionCount(masterData.requisitionCount);
+
+    // Load briefing topics from catalog
+    setBriefingTopics(
+      (SAFETY_BRIEFINGS || []).map((b) => ({
+        id: b.id,
+        title: b.title,
+        category: b.category,
+      }))
+    );
+
+    // Fetch live audit completions
+    const { data: completionsData, error: completionsErr } = await supabase
+      .from('briefing_completions')
+      .select('*')
+      .order('completed_at', { ascending: false });
+
+    if (!completionsErr && completionsData) {
+      setBriefingCompletions(completionsData);
+    }
+  };
+
+  const fetchInventory = async () => {
+    const catalog = await getInventoryItems(supabase);
+    setInventory(catalog);
+  };
+
+  const fetchLocations = async () => {
+    const locs = await getJobLocations(supabase);
+    setLocations(locs);
+  };
+
   useEffect(() => {
     async function initDashboard() {
       try {
@@ -330,51 +376,6 @@ export default function ManagerDashboard() {
     initDashboard();
   }, [supabase, router]);
 
-  const fetchMasterData = async (activeUserId: string) => {
-    const masterData = await getManagerMasterData(supabase);
-
-    setAllUsers(masterData.allUsers);
-    setEmployees(masterData.activeTeam);
-    
-    if (masterData.activeTeam.length > 0 && !compUser) {
-      const userExists = masterData.activeTeam.some(u => u.id === activeUserId);
-      setCompUser(userExists ? activeUserId : masterData.activeTeam[0].id);
-    }
-
-    setRawAwards(masterData.awards);
-    setRawSafeActs(masterData.safeActs);
-    setRawMeetings(masterData.safetyMeetings);
-    setRequisitionCount(masterData.requisitionCount);
-
-    // Load briefing topics from catalog
-    setBriefingTopics(
-      (SAFETY_BRIEFINGS || []).map((b) => ({
-        id: b.id,
-        title: b.title,
-        category: b.category,
-      }))
-    );
-
-    // Fetch live audit completions
-    const { data: completionsData, error: completionsErr } = await supabase
-      .from('briefing_completions')
-      .select('*')
-      .order('completed_at', { ascending: false });
-
-    if (!completionsErr && completionsData) {
-      setBriefingCompletions(completionsData);
-    }
-  };
-
-  const fetchInventory = async () => {
-    const catalog = await getInventoryItems(supabase);
-    setInventory(catalog);
-  };
-
-  const fetchLocations = async () => {
-    const locs = await getJobLocations(supabase);
-    setLocations(locs);
-  };
 
   // --- LOCATION FILTERED TELEMETRY STREAMS ---
   const locationFilteredUsers = useMemo(() => {

@@ -13,33 +13,67 @@ export async function POST(req: Request) {
     }
 
     const resend = new Resend(apiKey);
+    const contentType = req.headers.get("content-type") || "";
 
-    // Read payload as multipart FormData to capture both text and binary files
-    const formData = await req.formData();
+    let botField1: unknown = null;
+    let botField2: unknown = null;
+    let fullName: string | null = null;
+    let firstName: string | null = null;
+    let lastName: string | null = null;
+    let company: string | null = null;
+    let phone: string | null = null;
+    let email: string | null = null;
+    let projectType: string | null = null;
+    let timeline: string | null = null;
+    let message: string | null = null;
+    const attachments: { filename: string; content: Buffer }[] = [];
 
-    // 1. HONEYPOT BOT INTERCEPTION
-    const botField1 = formData.get("website_verify_lead");
-    const botField2 = formData.get("website_lead_verify");
+    if (contentType.includes("application/json")) {
+      const body = await req.json();
+      botField1 = body.website_verify_lead;
+      botField2 = body.website_lead_verify;
+      fullName = body.fullName ?? body.name ?? null;
+      firstName = body.firstName ?? null;
+      lastName = body.lastName ?? null;
+      company = body.company ?? null;
+      phone = body.phone ?? null;
+      email = body.email ?? null;
+      projectType = body.projectType ?? body.service ?? null;
+      timeline = body.timeline ?? null;
+      message = body.message ?? body.details ?? null;
+    } else {
+      const formData = await req.formData();
+      botField1 = formData.get("website_verify_lead");
+      botField2 = formData.get("website_lead_verify");
+      fullName = (formData.get("fullName") as string | null) ?? (formData.get("name") as string | null);
+      firstName = formData.get("firstName") as string | null;
+      lastName = formData.get("lastName") as string | null;
+      company = formData.get("company") as string | null;
+      phone = formData.get("phone") as string | null;
+      email = formData.get("email") as string | null;
+      projectType = formData.get("projectType") as string | null;
+      timeline = formData.get("timeline") as string | null;
+      message = formData.get("message") as string | null;
+
+      const file = formData.get("file") || formData.get("attachment") || formData.get("pdf");
+      if (file && file instanceof File && file.size > 0) {
+        const arrayBuffer = await file.arrayBuffer();
+        attachments.push({
+          filename: file.name,
+          content: Buffer.from(arrayBuffer),
+        });
+      }
+    }
+
     if (botField1 || botField2) {
       return NextResponse.json({ success: true, message: "Inquiry processed." });
     }
 
-    // 2. EXTRACT INQUIRY DATA
-    const fullName = formData.get("fullName") as string | null;
-    const firstName = formData.get("firstName") as string | null;
-    const lastName = formData.get("lastName") as string | null;
-    const company = formData.get("company") as string | null;
-    const phone = formData.get("phone") as string | null;
-    const email = formData.get("email") as string | null;
-    const projectType = formData.get("projectType") as string | null;
-    const timeline = formData.get("timeline") as string | null;
-    const message = formData.get("message") as string | null;
-
-    const parsedName = fullName?.trim() || `${firstName || ""} ${lastName || ""}`.trim() || "Unspecified Contact";
+    const parsedName =
+      fullName?.trim() || `${firstName || ""} ${lastName || ""}`.trim() || "Unspecified Contact";
     const sanitizedEmail = email?.trim().toLowerCase() || "";
     const sanitizedPhone = phone?.trim() || "";
 
-    // 3. VALIDATION
     if (!sanitizedEmail && !sanitizedPhone) {
       return NextResponse.json(
         { error: "A valid email address or phone number is required." },
@@ -47,20 +81,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // 4. EXTRACT FILE ATTACHMENTS (PDF, PLANS, SPECS)
-    const attachments: { filename: string; content: Buffer }[] = [];
-    const file = formData.get("file") || formData.get("attachment") || formData.get("pdf");
-
-    if (file && file instanceof File && file.size > 0) {
-      const arrayBuffer = await file.arrayBuffer();
-      const buffer = Buffer.from(arrayBuffer);
-      attachments.push({
-        filename: file.name,
-        content: buffer,
-      });
-    }
-
-    // 5. DISPATCH LEAD WITH ATTACHMENT VIA RESEND
     const emailResult = await resend.emails.send({
       from: "IMC Web Portal <noreply@interwestmechanical.com>",
       to: ["atwoodparkerimc@gmail.com"],
@@ -125,14 +145,14 @@ export async function POST(req: Request) {
       );
     }
 
-    return NextResponse.json({ 
-      success: true, 
-      message: "Inquiry received successfully. Our estimating team has been notified." 
+    return NextResponse.json({
+      success: true,
+      message: "Inquiry received successfully. Our estimating team has been notified.",
     });
   } catch (err: any) {
     console.error("Contact API Server Error:", err);
     return NextResponse.json(
-      { error: err.message || "Internal server error." }, 
+      { error: err.message || "Internal server error." },
       { status: 500 }
     );
   }

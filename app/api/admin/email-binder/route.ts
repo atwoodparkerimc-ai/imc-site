@@ -1,3 +1,4 @@
+import { verifyAuthorizedCaller } from "@/lib/auth/verifyAdminRequest";
 import { formatSiteDateTime } from "@/lib/time/siteTime";
 // app/api/admin/email-binder/route.ts
 import { NextRequest, NextResponse } from "next/server";
@@ -11,6 +12,11 @@ export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   try {
+    const authCheck = await verifyAuthorizedCaller(req, ["admin", "manager", "client"]);
+    if ("error" in authCheck) {
+      return NextResponse.json({ error: authCheck.error }, { status: authCheck.status });
+    }
+
     if (!resend) {
       return NextResponse.json(
         { error: "RESEND_API_KEY is not configured on the server environment." },
@@ -231,7 +237,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { data, error } = await resend.emails.send({
-      from: "IMC Safety Portal <onboarding@resend.dev>",
+      from: "IMC Safety Portal <noreply@interwestmechanical.com>",
       to: cleanRecipients,
       subject: subject,
       html: emailHtml,

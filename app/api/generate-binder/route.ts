@@ -1,3 +1,4 @@
+import { verifyAuthorizedCaller } from "@/lib/auth/verifyAdminRequest";
 import { getSiteDateStr } from "@/lib/time/siteTime";
 // app/api/generate-binder/route.ts
 import { NextResponse } from "next/server";
@@ -10,6 +11,11 @@ export const maxDuration = 60;
 export async function POST(req: Request) {
   let browser = null;
   try {
+    const authCheck = await verifyAuthorizedCaller(req, ["admin", "manager", "client"]);
+    if ("error" in authCheck) {
+      return NextResponse.json({ error: authCheck.error }, { status: authCheck.status });
+    }
+
     const { htmlDocuments } = await req.json();
 
     if (!htmlDocuments || !Array.isArray(htmlDocuments)) {
