@@ -191,11 +191,12 @@ export default function ManagerMorningReadinessStrip({
         }
         if (ack.user_id && internalUserIds.has(ack.user_id)) return;
         const rawName = (ack.employee_name || "").trim();
-        const lower = rawName.toLowerCase();
+        const baseName = rawName.replace(/\s*\([^)]*\)\s*$/, "").trim();
+        const lower = baseName.toLowerCase();
         if (!lower || internalNames.has(lower)) return;
 
         const isSubAck = Boolean(ack.user_id && subProfileIds.has(ack.user_id)) || Boolean(ack.is_subcontractor);
-        if (isSubAck && !approvedNames.has(lower) && !seenUnreg.has(lower)) {
+        if (isSubAck && !approvedNames.has(lower) && !approvedNames.has(rawName.toLowerCase()) && !seenUnreg.has(lower)) {
           seenUnreg.add(lower);
           issues.push({
             company: "Morning JHA Sign-In",
@@ -214,8 +215,9 @@ export default function ManagerMorningReadinessStrip({
         const attendees = Array.isArray(m.attendee_names) ? m.attendee_names : [];
         attendees.forEach((att: string) => {
           const clean = (att || "").trim();
-          const lower = clean.toLowerCase();
-          if (clean && !internalNames.has(lower) && !approvedNames.has(lower) && !seenUnreg.has(lower)) {
+          const baseClean = clean.replace(/\s*\([^)]*\)\s*$/, "").trim();
+          const lower = baseClean.toLowerCase();
+          if (clean && !internalNames.has(lower) && !approvedNames.has(lower) && !approvedNames.has(clean.toLowerCase()) && !seenUnreg.has(lower)) {
             seenUnreg.add(lower);
             issues.push({
               company: m.company_name || "Subcontractor Crew",

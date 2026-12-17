@@ -217,3 +217,47 @@ export async function recordSubcontractorComplianceReview(
   if (error) return { success: false, error: error.message };
   return { success: true };
 }
+
+export async function updateSubcontractorHostTraining(
+  supabase: SupabaseClient,
+  trainingId: string,
+  payload: {
+    trainingDate: string;
+    expirationDate?: string;
+  }
+): Promise<{ success: boolean; error?: string }> {
+  const expDate =
+    payload.expirationDate?.trim() || addMonthsToDateStr(payload.trainingDate, 12);
+
+  const { error } = await supabase
+    .from("subcontractor_host_trainings")
+    .update({
+      training_date: payload.trainingDate,
+      expiration_date: expDate,
+    })
+    .eq("id", trainingId);
+
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export async function updateSubcontractorComplianceReview(
+  supabase: SupabaseClient,
+  reviewId: string,
+  reviewType: SubReviewType,
+  reviewedDate: string
+): Promise<{ success: boolean; error?: string }> {
+  const monthsToAdd = reviewType === "HOST_ANNUAL" ? 12 : 6;
+  const nextDueDate = addMonthsToDateStr(reviewedDate, monthsToAdd);
+
+  const { error } = await supabase
+    .from("subcontractor_compliance_reviews")
+    .update({
+      reviewed_date: reviewedDate,
+      next_due_date: nextDueDate,
+    })
+    .eq("id", reviewId);
+
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}

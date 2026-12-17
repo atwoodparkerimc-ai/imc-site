@@ -1,7 +1,6 @@
 "use client";
 
 import { getSiteDateStr, formatSiteDate } from "@/lib/time/siteTime";
-// app/client/insights/page.tsx
 import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import { createClient } from "@/utils/supabase/client";
@@ -18,7 +17,6 @@ import {
 import {
   fetchHostLiveCredentialBoard,
   extractHostDefectExceptions,
-  crossReferenceSearchDocs,
   HOST_CREDENTIAL_COLUMNS,
   HostPersonnelCredentialRow,
 } from "@/lib/db/clientHostInsights";
@@ -51,11 +49,9 @@ export default function ClientInsightsPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [timeframeDays, setTimeframeDays] = useState<7 | 30 | 90 | 365>(30);
 
-  // Item #9: Multi-Day Cross-Reference Search State
-  const [crossRefQuery, setCrossRefQuery] = useState<string>("");
-  // Item #7: Credential Board Filter
+  // Credential Board Filter
   const [credFilter, setCredFilter] = useState<"ALL" | "SUB_ONLY" | "ISSUES_ONLY">("ALL");
-  // Item #8: Host Verification Stamp busy key
+  // Host Verification Stamp busy key
   const [verifyingKey, setVerifyingKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -78,7 +74,7 @@ export default function ClientInsightsPage() {
             .in("jha_id", jhaIds);
 
           const validDates: string[] = [];
-          (ackRows || []).forEach((row: any) => {
+          (ackRows || []).forEach((row: { signed_at?: string | null; sign_date?: string | null }) => {
             const mtDate = row.signed_at
               ? toSiteDateStr(row.signed_at, profile?.location)
               : row.sign_date || "";
@@ -112,13 +108,13 @@ export default function ClientInsightsPage() {
     const d = new Date();
     d.setDate(d.getDate() - timeframeDays);
     return toSiteDateStr(d, profile?.location);
-  }, [timeframeDays]);
+  }, [timeframeDays, profile?.location]);
 
   const filteredDocs = useMemo(() => {
     return docs.filter((d) => d.date >= cutoffDateStr);
   }, [docs, cutoffDateStr]);
 
-  // Job Packet Telemetry (Item #5)
+  // Job Packet Telemetry
   const packetTelemetry = useMemo(() => {
     const { packets } = buildClientJobPackets(filteredDocs);
     const fullyFiled = packets.filter((p) => p.isFullyFiled).length;
@@ -129,17 +125,12 @@ export default function ClientInsightsPage() {
     };
   }, [filteredDocs]);
 
-  // Exception-First Defect Feed (Item #8)
+  // Exception-First Defect Feed
   const defectExceptions = useMemo(() => {
     return extractHostDefectExceptions(docs, personnelLookup);
   }, [docs, personnelLookup]);
 
-  // Multi-Day Cross-Reference Results (Item #9)
-  const crossRefResults = useMemo(() => {
-    return crossReferenceSearchDocs(docs, crossRefQuery);
-  }, [docs, crossRefQuery]);
-
-  // Filtered Live Credential Board (Items #6 & #7)
+  // Filtered Live Credential Board
   const visibleCredentialRows = useMemo(() => {
     return credentialRows.filter((row) => {
       if (credFilter === "SUB_ONLY" && !row.isSubTier) return false;
@@ -153,7 +144,7 @@ export default function ClientInsightsPage() {
     });
   }, [credentialRows, credFilter]);
 
-  // Host Verification Stamp handler (Item #8)
+  // Host Verification Stamp handler
   const handleHostVerifyStamp = async (doc: ClientNormalizedDocument) => {
     if (!profile) return;
     setVerifyingKey(doc.key);
@@ -269,20 +260,9 @@ export default function ClientInsightsPage() {
     [dailyInspectionSeries]
   );
 
-  const recentFilings = useMemo(() => {
-    return docs
-      .filter((d) => d.filing?.is_filed)
-      .sort((a, b) =>
-        (b.filing?.updated_at || b.filing?.filed_at || "").localeCompare(
-          a.filing?.updated_at || a.filing?.filed_at || ""
-        )
-      )
-      .slice(0, 8);
-  }, [docs]);
-
   return (
     <div className="space-y-6 sm:space-y-8">
-      {/* HEADER & TIMEFRAME FILTER */}
+      {/* 1. HEADER & TIMEFRAME FILTER */}
       <div className="border border-slate-800 bg-[#131720] p-5 sm:p-6 rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative overflow-hidden">
         <div className="absolute top-0 left-0 w-full h-[3px] bg-[#117AE0]" />
         <div>
@@ -293,7 +273,7 @@ export default function ClientInsightsPage() {
             Host Oversight, Credentials &amp; Telemetry
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Exception-first defect monitoring, PIT/Aerial/Arc Flash credential board, sub-tier badges, and multi-day asset cross-referencing.
+            Exception-first defect monitoring, filing progress, shift sign-offs, subcontractor training, and PIT/Aerial/Arc Flash qualifications.
           </p>
         </div>
 
@@ -320,9 +300,7 @@ export default function ClientInsightsPage() {
         </div>
       </div>
 
-      {/* ==================================================================== */}
-      {/* ITEM #8: EXCEPTION-FIRST DEFECT FEED (ALWAYS TOP PRIORITY)           */}
-      {/* ==================================================================== */}
+      {/* 2. EXCEPTION-FIRST SAFETY DEFECT FEED */}
       <section
         className={`border rounded-sm p-5 sm:p-6 space-y-4 shadow-xl ${
           defectExceptions.length > 0
@@ -427,226 +405,7 @@ export default function ClientInsightsPage() {
         )}
       </section>
 
-      {/* ==================================================================== */}
-      {/* ITEM #9: MULTI-DAY CROSS-REFERENCE SEARCH (ASSET / WORKER / PACKET)  */}
-      {/* ==================================================================== */}
-      <section className="border border-slate-800 bg-[#131720] p-5 sm:p-6 rounded-sm space-y-4 shadow-xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <span className="text-[10px] font-black uppercase tracking-widest text-[#38bdf8]">
-              Multi-Day Audit Trail Lookup
-            </span>
-            <h2 className="text-sm sm:text-base font-black uppercase text-white">
-              Cross-Reference Search (Asset ID, Serial #, Worker Name, or Packet Ref)
-            </h2>
-          </div>
-          {crossRefQuery.trim() && (
-            <span className="text-xs font-black text-emerald-400">
-              {crossRefResults.length} matching record{crossRefResults.length === 1 ? "" : "s"}
-            </span>
-          )}
-        </div>
-
-        <div className="flex gap-2">
-          <input
-            type="text"
-            value={crossRefQuery}
-            onChange={(e) => setCrossRefQuery(e.target.value)}
-            placeholder="Try unit/serial # (e.g., SL-14, FL-02, H-04, LAD-06), worker name, or JHA-2026..."
-            className="flex-1 min-h-[42px] px-3.5 bg-[#0F1115] border border-slate-700 focus:border-[#117AE0] text-xs text-white rounded-sm outline-none"
-          />
-          {crossRefQuery && (
-            <button
-              type="button"
-              onClick={() => setCrossRefQuery("")}
-              className="px-4 py-2 text-xs font-black uppercase border border-slate-700 text-slate-300 hover:text-white rounded-sm cursor-pointer"
-            >
-              Clear
-            </button>
-          )}
-        </div>
-
-        {crossRefQuery.trim() && (
-          <div className="divide-y divide-slate-800 border border-slate-800 rounded-sm bg-[#0F1115] max-h-80 overflow-y-auto">
-            {crossRefResults.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">
-                No historical records matched &ldquo;{crossRefQuery}&rdquo;.
-              </div>
-            ) : (
-              crossRefResults.slice(0, 25).map((doc) => {
-                const hasHostStamp = Boolean(doc.filing?.notes?.includes("HOST VERIFIED"));
-                return (
-                  <div
-                    key={doc.key}
-                    className="p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-2 py-0.5 text-[10px] font-black uppercase bg-slate-800 text-cyan-300 rounded-xs">
-                          {doc.bridgeRefNumber || "RECORD"}
-                        </span>
-                        <span className="font-black uppercase text-white">{doc.title}</span>
-                        <span className="text-slate-400">• {doc.date}</span>
-                        {hasHostStamp && (
-                          <span className="px-1.5 py-0.5 text-[9px] font-black uppercase bg-emerald-500/20 text-emerald-300 rounded-xs">
-                            ✓ Host Verified
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-slate-400 truncate">{doc.subtitle}</p>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={verifyingKey === doc.key || hasHostStamp}
-                        onClick={() => handleHostVerifyStamp(doc)}
-                        className="px-2.5 py-1 text-[10px] font-black uppercase rounded-sm bg-emerald-500 hover:bg-white text-black cursor-pointer disabled:opacity-50"
-                      >
-                        {hasHostStamp ? "✓ Verified" : "Stamp Verified ✓"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openSingleClientDocumentPdf(doc)}
-                        className="px-2.5 py-1 text-[10px] font-black uppercase rounded-sm border border-slate-700 text-slate-200 hover:border-white cursor-pointer"
-                      >
-                        PDF ↗
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* ==================================================================== */}
-      {/* ITEMS #6 & #7: LIVE CREDENTIAL BOARD (PIT / AERIAL / ARC FLASH ONLY) */}
-      {/* ==================================================================== */}
-      <section className="border border-slate-800 bg-[#131720] p-5 sm:p-6 rounded-sm space-y-4 shadow-xl">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-800 pb-3">
-          <div>
-            <span className="text-[10px] font-black uppercase tracking-widest text-[#38bdf8]">
-              Active Site Roster • Sub-Tier Attribution &amp; Equipment Qualifications
-            </span>
-            <h2 className="text-sm sm:text-base font-black uppercase text-white mt-0.5">
-              Live Credential Board (PIT / Forklift, Aerial Lifts &amp; Arc Flash)
-            </h2>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5 bg-[#0F1115] p-1 border border-slate-800 rounded-sm self-start lg:self-auto">
-            <button
-              type="button"
-              onClick={() => setCredFilter("ALL")}
-              className={`px-3 py-1 text-[10px] font-black uppercase rounded-xs cursor-pointer ${
-                credFilter === "ALL" ? "bg-[#117AE0] text-white" : "text-slate-400 hover:text-white"
-              }`}
-            >
-              All Crew ({credentialRows.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setCredFilter("SUB_ONLY")}
-              className={`px-3 py-1 text-[10px] font-black uppercase rounded-xs cursor-pointer ${
-                credFilter === "SUB_ONLY"
-                  ? "bg-amber-400 text-black"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              Sub-Tier Contractors ({credentialRows.filter((r) => r.isSubTier).length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setCredFilter("ISSUES_ONLY")}
-              className={`px-3 py-1 text-[10px] font-black uppercase rounded-xs cursor-pointer ${
-                credFilter === "ISSUES_ONLY"
-                  ? "bg-red-500 text-white"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              Expiring / Expired
-            </button>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto border border-slate-800 rounded-sm bg-[#0F1115]">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-slate-800 bg-[#0A0C10] text-[10px] font-black uppercase text-slate-400">
-                <th className="p-3">Personnel</th>
-                <th className="p-3">Contractor Tier</th>
-                {HOST_CREDENTIAL_COLUMNS.map((col) => (
-                  <th key={col.key} className="p-3">
-                    {col.shortLabel}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800">
-              {visibleCredentialRows.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="p-6 text-center text-slate-500">
-                    No personnel match the selected credential filter.
-                  </td>
-                </tr>
-              ) : (
-                visibleCredentialRows.map((row) => (
-                  <tr key={row.userId} className="hover:bg-white/[0.02]">
-                    <td className="p-3 font-black uppercase text-white">{row.fullName}</td>
-                    <td className="p-3">
-                      <span
-                        className={`px-2 py-0.5 text-[10px] font-black uppercase rounded-xs border ${
-                          row.isSubTier
-                            ? "bg-amber-500/15 border-amber-500/40 text-amber-300"
-                            : "bg-[#117AE0]/15 border-[#117AE0]/40 text-[#38bdf8]"
-                        }`}
-                      >
-                        {row.isSubTier ? `SUB-TIER • ${row.companyName}` : "IMC PRIME"}
-                      </span>
-                    </td>
-                    {HOST_CREDENTIAL_COLUMNS.map((col) => {
-                      const c = row.certs[col.key];
-                      let badgeClass = "bg-slate-800/70 text-slate-500";
-                      let label = "Not Listed";
-                      if (c.status === "VALID") {
-                        badgeClass = "bg-emerald-500/15 border border-emerald-500/40 text-emerald-300";
-                        label = c.expirationDate ? `Valid (${c.expirationDate})` : "Valid ✓";
-                      } else if (c.status === "EXPIRING_SOON") {
-                        badgeClass = "bg-amber-500/20 border border-amber-500/50 text-amber-300";
-                        label = `Exp ${c.expirationDate} (${c.daysRemaining}d)`;
-                      } else if (c.status === "EXPIRED") {
-                        badgeClass = "bg-red-500/20 border border-red-500/50 text-red-300";
-                        label = `EXPIRED (${c.expirationDate})`;
-                      }
-                      return (
-                        <td key={col.key} className="p-3">
-                          <span className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded-xs inline-block ${badgeClass}`}>
-                            {label}
-                          </span>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* SUBCONTRACTOR HOST CONTRACTOR TRAINING & DUAL-CADENCE REVIEWS */}
-      {profile && (
-        <SubcontractorHostTrainingPanel
-          supabase={supabase}
-          mode="HOST"
-          locationFilter={profile.location || "Nestle Springville"}
-          currentUserId={profile.id}
-          currentUserName={displayName}
-        />
-      )}
-
-      {/* PRIMARY FOCUS: FILED VS. UNFILED PAPERWORK & PACKET TELEMETRY */}
+      {/* 3. NESTLÉ SYSTEM FILING & JOB PACKET PROGRESS */}
       <section className="border border-slate-800 bg-[#131720] p-5 sm:p-6 rounded-sm space-y-5 shadow-xl">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
           <div>
@@ -773,7 +532,7 @@ export default function ClientInsightsPage() {
         </div>
       </section>
 
-      {/* OPERATIONAL OVERVIEW CHARTS */}
+      {/* 4. DAILY JHA + DAILY EQUIPMENT & GRINDER INSPECTIONS LOGGED */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section className="border border-slate-800 bg-[#131720] p-5 sm:p-6 rounded-sm space-y-4">
           <div className="border-b border-slate-800 pb-3">
@@ -853,53 +612,127 @@ export default function ClientInsightsPage() {
         </section>
       </div>
 
-      {/* RECENT FILING LOG ACROSS NESTLE REPS */}
-      <section className="border border-slate-800 bg-[#131720] rounded-sm overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-800 bg-[#0F1115]">
-          <h3 className="text-xs sm:text-sm font-black uppercase text-white">
-            Recently Filed in Nestlé System
-          </h3>
-          <p className="text-[11px] text-slate-400 mt-0.5">
-            Live audit trail showing which Nestlé representative filed or updated each form.
-          </p>
+      {/* 5. SUBCONTRACTOR TRAINING & DUAL-CADENCE REVIEWS */}
+      {profile && (
+        <SubcontractorHostTrainingPanel
+          supabase={supabase}
+          mode="HOST"
+          locationFilter={profile.location || "Nestle Springville"}
+          currentUserId={profile.id}
+          currentUserName={displayName}
+        />
+      )}
+
+      {/* 6. EMPLOYEE CERT TRACKER / LIVE CREDENTIAL BOARD */}
+      <section className="border border-slate-800 bg-[#131720] p-5 sm:p-6 rounded-sm space-y-4 shadow-xl">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+          <div>
+            <span className="text-[10px] font-black uppercase tracking-widest text-[#38bdf8]">
+              Active Site Roster • Sub-Tier Attribution &amp; Equipment Qualifications
+            </span>
+            <h2 className="text-sm sm:text-base font-black uppercase text-white mt-0.5">
+              Live Credential Board (PIT / Forklift, Aerial Lifts &amp; Arc Flash)
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 bg-[#0F1115] p-1 border border-slate-800 rounded-sm self-start lg:self-auto">
+            <button
+              type="button"
+              onClick={() => setCredFilter("ALL")}
+              className={`px-3 py-1 text-[10px] font-black uppercase rounded-xs cursor-pointer ${
+                credFilter === "ALL" ? "bg-[#117AE0] text-white" : "text-slate-400 hover:text-white"
+              }`}
+            >
+              All Crew ({credentialRows.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setCredFilter("SUB_ONLY")}
+              className={`px-3 py-1 text-[10px] font-black uppercase rounded-xs cursor-pointer ${
+                credFilter === "SUB_ONLY"
+                  ? "bg-amber-400 text-black"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              Sub-Tier Contractors ({credentialRows.filter((r) => r.isSubTier).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setCredFilter("ISSUES_ONLY")}
+              className={`px-3 py-1 text-[10px] font-black uppercase rounded-xs cursor-pointer ${
+                credFilter === "ISSUES_ONLY"
+                  ? "bg-red-500 text-white"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              Expiring / Expired
+            </button>
+          </div>
         </div>
 
-        {recentFilings.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500">
-            No documents have been marked as filed yet.
-          </div>
-        ) : (
-          <div className="divide-y divide-slate-800">
-            {recentFilings.map((doc) => (
-              <div
-                key={doc.key}
-                className="p-3.5 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-              >
-                <div className="min-w-0">
-                  <span className="font-black uppercase text-white block truncate">
-                    {doc.title}
-                  </span>
-                  <span className="text-slate-400">
-                    {doc.docTypeLabel} • Shift Date: {doc.date}
-                    {doc.filing?.nestle_reference
-                      ? ` • Nestlé Ref #: ${doc.filing.nestle_reference}`
-                      : ""}
-                  </span>
-                </div>
-                <div className="text-left sm:text-right shrink-0">
-                  <span className="text-emerald-400 font-bold block">
-                    ✓ Filed by {doc.filing?.filed_by_name || "Nestlé Rep"}
-                  </span>
-                  <span className="text-[10px] text-slate-500">
-                    {doc.filing?.updated_at
-                      ? new Date(doc.filing.updated_at).toLocaleString()
-                      : ""}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        <div className="overflow-x-auto border border-slate-800 rounded-sm bg-[#0F1115]">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-800 bg-[#0A0C10] text-[10px] font-black uppercase text-slate-400">
+                <th className="p-3">Personnel</th>
+                <th className="p-3">Contractor Tier</th>
+                {HOST_CREDENTIAL_COLUMNS.map((col) => (
+                  <th key={col.key} className="p-3">
+                    {col.shortLabel}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800">
+              {visibleCredentialRows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="p-6 text-center text-slate-500">
+                    No personnel match the selected credential filter.
+                  </td>
+                </tr>
+              ) : (
+                visibleCredentialRows.map((row) => (
+                  <tr key={row.userId} className="hover:bg-white/[0.02]">
+                    <td className="p-3 font-black uppercase text-white">{row.fullName}</td>
+                    <td className="p-3">
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-black uppercase rounded-xs border ${
+                          row.isSubTier
+                            ? "bg-amber-500/15 border-amber-500/40 text-amber-300"
+                            : "bg-[#117AE0]/15 border-[#117AE0]/40 text-[#38bdf8]"
+                        }`}
+                      >
+                        {row.isSubTier ? `SUB-TIER • ${row.companyName}` : "IMC PRIME"}
+                      </span>
+                    </td>
+                    {HOST_CREDENTIAL_COLUMNS.map((col) => {
+                      const c = row.certs[col.key];
+                      let badgeClass = "bg-slate-800/70 text-slate-500";
+                      let label = "Not Listed";
+                      if (c.status === "VALID") {
+                        badgeClass = "bg-emerald-500/15 border border-emerald-500/40 text-emerald-300";
+                        label = c.expirationDate ? `Valid (${c.expirationDate})` : "Valid ✓";
+                      } else if (c.status === "EXPIRING_SOON") {
+                        badgeClass = "bg-amber-500/20 border border-amber-500/50 text-amber-300";
+                        label = `Exp ${c.expirationDate} (${c.daysRemaining}d)`;
+                      } else if (c.status === "EXPIRED") {
+                        badgeClass = "bg-red-500/20 border border-red-500/50 text-red-300";
+                        label = `EXPIRED (${c.expirationDate})`;
+                      }
+                      return (
+                        <td key={col.key} className="p-3">
+                          <span className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded-xs inline-block ${badgeClass}`}>
+                            {label}
+                          </span>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );

@@ -6,6 +6,8 @@ import {
   fetchSubcontractorTrainingLedger,
   addSubcontractorHostTraining,
   deleteSubcontractorHostTraining,
+  updateSubcontractorHostTraining,
+  updateSubcontractorComplianceReview,
   recordSubcontractorComplianceReview,
   addMonthsToDateStr,
   evaluateDateWindow,
@@ -19,6 +21,9 @@ import {
   Building2,
   UserPlus,
   Trash2,
+  Pencil,
+  Check,
+  X,
   ShieldCheck,
   CalendarClock,
   CheckCircle2,
@@ -98,6 +103,14 @@ export default function SubcontractorHostTrainingPanel({
   const [reviewNotes, setReviewNotes] = useState("");
   const [savingReviewKey, setSavingReviewKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ msg: string; isError: boolean } | null>(null);
+  const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
+  const [editWorkerTrainingDate, setEditWorkerTrainingDate] = useState("");
+  const [editWorkerExpDate, setEditWorkerExpDate] = useState("");
+  const [savingWorkerEdit, setSavingWorkerEdit] = useState(false);
+
+  const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
+  const [editingReviewDate, setEditingReviewDate] = useState("");
+  const [savingReviewEdit, setSavingReviewEdit] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -203,6 +216,53 @@ export default function SubcontractorHostTrainingPanel({
     setTrainingNotes("");
     setFeedback({
       msg: `Logged Host Contractor Training for ${workerName.trim()} (${activeCompany.companyName}).`,
+      isError: false,
+    });
+    await loadData();
+  };
+
+  const handleStartWorkerEdit = (w: SubcontractorHostTraining) => {
+    setEditingWorkerId(w.id);
+    setEditWorkerTrainingDate(w.training_date);
+    setEditWorkerExpDate(w.expiration_date);
+  };
+
+  const handleSaveWorkerEdit = async (workerId: string) => {
+    if (!editWorkerTrainingDate) return;
+    setSavingWorkerEdit(true);
+    setFeedback(null);
+    const res = await updateSubcontractorHostTraining(supabase, workerId, {
+      trainingDate: editWorkerTrainingDate,
+      expirationDate: editWorkerExpDate || addMonthsToDateStr(editWorkerTrainingDate, 12),
+    });
+    setSavingWorkerEdit(false);
+    if (!res.success) {
+      setFeedback({ msg: res.error || "Failed to update training dates.", isError: true });
+      return;
+    }
+    setEditingWorkerId(null);
+    setFeedback({ msg: "Updated worker training dates.", isError: false });
+    await loadData();
+  };
+
+  const handleSaveReviewEdit = async (reviewId: string, reviewType: SubReviewType) => {
+    if (!editingReviewDate) return;
+    setSavingReviewEdit(true);
+    setFeedback(null);
+    const res = await updateSubcontractorComplianceReview(
+      supabase,
+      reviewId,
+      reviewType,
+      editingReviewDate
+    );
+    setSavingReviewEdit(false);
+    if (!res.success) {
+      setFeedback({ msg: res.error || "Failed to update review date.", isError: true });
+      return;
+    }
+    setEditingReviewId(null);
+    setFeedback({
+      msg: `Updated ${reviewType === "HOST_ANNUAL" ? "Host Annual" : "IMC 6-Mo"} review date.`,
       isError: false,
     });
     await loadData();
@@ -396,19 +456,77 @@ export default function SubcontractorHostTrainingPanel({
                           </strong>
                         </div>
                         {mode === "HOST" && (
-                          <button
-                            type="button"
-                            disabled={savingReviewKey === `${company.id}-HOST_ANNUAL`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleLogReview(company, "HOST_ANNUAL");
-                            }}
-                            className="w-full mt-1 py-1.5 px-2 bg-[#117AE0] hover:bg-white text-white hover:text-black text-[10px] font-black uppercase rounded-xs transition-colors cursor-pointer disabled:opacity-50"
+                          <div
+                            className="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-1.5"
+                            onClick={(e) => e.stopPropagation()}
                           >
-                            {savingReviewKey === `${company.id}-HOST_ANNUAL`
-                              ? "Recording..."
-                              : "✓ Log Host Annual Review"}
-                          </button>
+                            {meta.latestHostReview && editingReviewId === meta.latestHostReview.id ? (
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="date"
+                                  value={editingReviewDate}
+                                  onChange={(e) => setEditingReviewDate(e.target.value)}
+                                  style={{ colorScheme: "dark" }}
+                                  className="flex-1 min-w-0 bg-[#0F1115] border border-[#38bdf8] rounded-xs px-2 py-1 text-[10px] text-white outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={savingReviewEdit}
+                                  onClick={() => handleSaveReviewEdit(meta.latestHostReview!.id, "HOST_ANNUAL")}
+                                  className="px-2 py-1 bg-emerald-500 text-black text-[10px] font-black uppercase rounded-xs cursor-pointer"
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingReviewId(null)}
+                                  className="px-1.5 py-1 bg-slate-800 text-slate-300 text-[10px] font-black uppercase rounded-xs cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="flex items-center gap-2">
+                                  <label className="text-[9px] font-bold uppercase text-slate-400 shrink-0">
+                                    Review Date
+                                  </label>
+                                  <input
+                                    type="date"
+                                    value={reviewDate}
+                                    onChange={(e) => setReviewDate(e.target.value)}
+                                    style={{ colorScheme: "dark" }}
+                                    className="flex-1 min-w-0 bg-[#0F1115] border border-slate-700 focus:border-[#38bdf8] rounded-xs px-2 py-1 text-[10px] text-white outline-none"
+                                  />
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={savingReviewKey === `${company.id}-HOST_ANNUAL` || !reviewDate}
+                                    onClick={() => handleLogReview(company, "HOST_ANNUAL")}
+                                    className="flex-1 py-1.5 px-2 bg-[#117AE0] hover:bg-white text-white hover:text-black text-[10px] font-black uppercase rounded-xs transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    {savingReviewKey === `${company.id}-HOST_ANNUAL`
+                                      ? "Recording..."
+                                      : "✓ Log Host Annual Review"}
+                                  </button>
+                                  {meta.latestHostReview && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingReviewId(meta.latestHostReview!.id);
+                                        setEditingReviewDate(meta.latestHostReview!.reviewed_date);
+                                      }}
+                                      title="Edit existing review date"
+                                      className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-xs cursor-pointer"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              </>
+                            )}
+                          </div>
                         )}
                       </div>
 
@@ -431,19 +549,77 @@ export default function SubcontractorHostTrainingPanel({
                           </strong>
                         </div>
                         {mode === "ADMIN" && (
-                          <button
-                            type="button"
-                            disabled={savingReviewKey === `${company.id}-IMC_SEMI_ANNUAL`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleLogReview(company, "IMC_SEMI_ANNUAL");
-                            }}
-                            className="w-full mt-1 py-1.5 px-2 bg-amber-400 hover:bg-white text-black text-[10px] font-black uppercase rounded-xs transition-colors cursor-pointer disabled:opacity-50"
+                          <div
+                            className="mt-1.5 pt-1.5 border-t border-slate-800/80 space-y-1.5"
+                            onClick={(e) => e.stopPropagation()}
                           >
-                            {savingReviewKey === `${company.id}-IMC_SEMI_ANNUAL`
-                              ? "Recording..."
-                              : "✓ Log IMC 6-Mo Review"}
-                          </button>
+                            {meta.latestImcReview && editingReviewId === meta.latestImcReview.id ? (
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="date"
+                                  value={editingReviewDate}
+                                  onChange={(e) => setEditingReviewDate(e.target.value)}
+                                  style={{ colorScheme: "dark" }}
+                                  className="flex-1 min-w-0 bg-[#0F1115] border border-amber-400 rounded-xs px-2 py-1 text-[10px] text-white outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={savingReviewEdit}
+                                  onClick={() => handleSaveReviewEdit(meta.latestImcReview!.id, "IMC_SEMI_ANNUAL")}
+                                  className="px-2 py-1 bg-emerald-500 text-black text-[10px] font-black uppercase rounded-xs cursor-pointer"
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingReviewId(null)}
+                                  className="px-1.5 py-1 bg-slate-800 text-slate-300 text-[10px] font-black uppercase rounded-xs cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="flex items-center gap-2">
+                                  <label className="text-[9px] font-bold uppercase text-slate-400 shrink-0">
+                                    Review Date
+                                  </label>
+                                  <input
+                                    type="date"
+                                    value={reviewDate}
+                                    onChange={(e) => setReviewDate(e.target.value)}
+                                    style={{ colorScheme: "dark" }}
+                                    className="flex-1 min-w-0 bg-[#0F1115] border border-slate-700 focus:border-amber-400 rounded-xs px-2 py-1 text-[10px] text-white outline-none"
+                                  />
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={savingReviewKey === `${company.id}-IMC_SEMI_ANNUAL` || !reviewDate}
+                                    onClick={() => handleLogReview(company, "IMC_SEMI_ANNUAL")}
+                                    className="flex-1 py-1.5 px-2 bg-amber-400 hover:bg-white text-black text-[10px] font-black uppercase rounded-xs transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    {savingReviewKey === `${company.id}-IMC_SEMI_ANNUAL`
+                                      ? "Recording..."
+                                      : "✓ Log IMC 6-Mo Review"}
+                                  </button>
+                                  {meta.latestImcReview && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingReviewId(meta.latestImcReview!.id);
+                                        setEditingReviewDate(meta.latestImcReview!.reviewed_date);
+                                      }}
+                                      title="Edit existing review date"
+                                      className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-xs cursor-pointer"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              </>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>
@@ -636,14 +812,46 @@ export default function SubcontractorHostTrainingPanel({
                               </td>
                               {mode === "ADMIN" && (
                                 <td className="p-3 text-right">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteWorker(w.id)}
-                                    className="p-1.5 text-slate-400 hover:text-red-400 hover:bg-red-500/10 rounded-xs transition-colors cursor-pointer"
-                                    title="Delete training record"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
+                                  <div className="inline-flex items-center gap-1">
+                                    {editingWorkerId === w.id ? (
+                                      <>
+                                        <button
+                                          type="button"
+                                          disabled={savingWorkerEdit}
+                                          onClick={() => handleSaveWorkerEdit(w.id)}
+                                          className="p-1.5 text-emerald-400 hover:bg-emerald-500/15 rounded-xs transition-colors cursor-pointer disabled:opacity-50"
+                                          title="Save dates"
+                                        >
+                                          <Check className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingWorkerId(null)}
+                                          className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xs transition-colors cursor-pointer"
+                                          title="Cancel edit"
+                                        >
+                                          <X className="w-3.5 h-3.5" />
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleStartWorkerEdit(w)}
+                                        className="p-1.5 text-slate-400 hover:text-[#38bdf8] hover:bg-[#117AE0]/10 rounded-xs transition-colors cursor-pointer"
+                                        title="Edit training dates"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteWorker(w.id)}
+                                      className="p-1.5 text-slate-400 hover:text-red-400 hover:bg-red-500/10 rounded-xs transition-colors cursor-pointer"
+                                      title="Delete training record"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
                                 </td>
                               )}
                             </tr>
