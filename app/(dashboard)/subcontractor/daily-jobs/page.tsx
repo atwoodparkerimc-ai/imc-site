@@ -123,7 +123,7 @@ export default function SubcontractorDailyJobsPage() {
   const companyDisplayName = companyProfile?.nickname || companyProfile?.first_name || "Subcontractor Vendor";
 
   return (
-    <div className="w-full relative flex-1 flex flex-col py-4 sm:py-8 pb-12 sm:pb-16 font-mono text-slate-100 select-none">
+    <div className="w-full relative flex-1 flex flex-col py-4 sm:py-8 pb-12 sm:pb-16 font-mono text-slate-100">
       {/* Blueprint Grid Background Overlay */}
       <div className="absolute inset-0 pointer-events-none opacity-5 bg-[linear-gradient(to_right,var(--color-brand-border)_1px,transparent_1px),linear-gradient(to_bottom,var(--color-brand-border)_1px,transparent_1px)] bg-[size:32px_32px] z-0" />
 
@@ -249,7 +249,7 @@ export default function SubcontractorDailyJobsPage() {
       {mounted && createPortal(
         <AnimatePresence>
           {selectedJha && (
-            <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 bg-black/95 backdrop-blur-md font-mono text-slate-100 select-none">
+            <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 bg-black/95 backdrop-blur-md font-mono text-slate-100">
               <motion.div
                 initial={{ opacity: 0, scale: 0.98 }}
                 animate={{ opacity: 1, scale: 1 }}

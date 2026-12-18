@@ -755,7 +755,7 @@ export default function ManagerDashboard() {
   }
 
   return (
-    <div className="max-w-[1600px] mx-auto p-3.5 sm:p-8 pt-4 sm:pt-8 pb-12 sm:pb-16 flex-1 w-full relative font-mono text-slate-100 select-none flex flex-col">
+    <div className="max-w-[1600px] mx-auto p-3.5 sm:p-8 pt-4 sm:pt-8 pb-12 sm:pb-16 flex-1 w-full relative font-mono text-slate-100 flex flex-col">
       {/* TACTICAL BLUEPRINT GRID OVERLAY */}
       <div className="absolute inset-0 pointer-events-none opacity-[0.035] bg-[linear-gradient(to_right,#334155_1px,transparent_1px),linear-gradient(to_bottom,#334155_1px,transparent_1px)] bg-[size:32px_32px] z-0" />
 

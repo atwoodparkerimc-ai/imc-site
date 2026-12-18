@@ -28,6 +28,7 @@ import { isNestleSpringville } from "@/lib/data/toolCatalog";
 
 import FirstLoginPasswordModal from "./_components/FirstLoginPasswordModal";
 import TermsAcceptanceModal from "./_components/TermsAcceptanceModal";
+import LocationBroadcastModal from "./_components/LocationBroadcastModal";
 import ActiveShiftPaperworkCard from "./_components/ActiveShiftPaperworkCard";
 
 // --- NEON PARTICLE CLOUD (PERFORMANCE-OPTIMIZED WITH VISIBILITY PAUSE) ---
@@ -380,6 +381,14 @@ export default function DashboardPage() {
           onAccepted={() => {
             setProfile((prev) => prev ? { ...prev, terms_accepted_at: new Date().toISOString() } : null);
           }}
+        />
+      )}
+
+      {/* 3. MORNING LOCATION BROADCAST MODAL */}
+      {profile && !profile.must_change_password && profile.terms_accepted_at && (
+        <LocationBroadcastModal
+          userId={profile.id}
+          userLocation={profile.location}
         />
       )}
 

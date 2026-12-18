@@ -200,7 +200,7 @@ export default function DocumentsPage() {
     todayLadderRecords.length;
 
   return (
-    <div className="max-w-[1500px] w-full mx-auto p-3.5 sm:p-8 pt-4 sm:pt-8 pb-16 font-mono text-slate-100 select-none flex-1 flex flex-col space-y-4 sm:space-y-6">
+    <div className="max-w-[1500px] w-full mx-auto p-3.5 sm:p-8 pt-4 sm:pt-8 pb-16 font-mono text-slate-100 flex-1 flex flex-col space-y-4 sm:space-y-6">
       
       {/* 1. DOCUMENT HEADER & TELEMETRY BAR */}
       <div className="border p-4 sm:p-6 rounded-sm bg-[var(--color-brand-card)] border-[var(--color-brand-border)] shadow-xl relative overflow-hidden">

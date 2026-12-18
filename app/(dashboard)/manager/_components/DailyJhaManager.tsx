@@ -889,7 +889,7 @@ export default function DailyJhaManager({
   };
 
   return (
-    <div className="space-y-4 sm:space-y-6 font-mono text-slate-100 select-none pb-8">
+    <div className="space-y-4 sm:space-y-6 font-mono text-slate-100 pb-8">
       {/* HEADER CARD */}
       <div className="border p-4 sm:p-6 rounded-sm bg-[var(--color-brand-card)] border-[var(--color-brand-border)] flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
@@ -1236,7 +1236,7 @@ export default function DailyJhaManager({
             {/* MODAL 1: JHA BUILDER / EDITOR */}
             <AnimatePresence>
               {isBuilderOpen && (
-                <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 bg-black/90 backdrop-blur-md font-mono text-slate-100 select-none">
+                <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 bg-black/90 backdrop-blur-md font-mono text-slate-100">
                   <motion.div
                     initial={{ opacity: 0, scale: 0.98 }}
                     animate={{ opacity: 1, scale: 1 }}
@@ -1794,7 +1794,7 @@ export default function DailyJhaManager({
             {/* MODAL 2: PERSISTENT MULTI-SELECT JHA STEP CATALOG BROWSER */}
             <AnimatePresence>
               {isCatalogPickerOpen && (
-                <div className="fixed inset-0 z-[10000] flex items-center justify-center p-2 sm:p-4 bg-black/90 backdrop-blur-md font-mono text-slate-100 select-none">
+                <div className="fixed inset-0 z-[10000] flex items-center justify-center p-2 sm:p-4 bg-black/90 backdrop-blur-md font-mono text-slate-100">
                   <motion.div
                     initial={{ opacity: 0, scale: 0.97 }}
                     animate={{ opacity: 1, scale: 1 }}
@@ -1915,7 +1915,7 @@ export default function DailyJhaManager({
             {/* MODAL 3: REVIEW & ACTIONS */}
             <AnimatePresence>
               {selectedJhaForReview && (
-                <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 bg-black/90 backdrop-blur-md font-mono text-slate-100 select-none">
+                <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 bg-black/90 backdrop-blur-md font-mono text-slate-100">
                   <motion.div
                     initial={{ opacity: 0, scale: 0.98 }}
                     animate={{ opacity: 1, scale: 1 }}
@@ -2166,7 +2166,7 @@ export default function DailyJhaManager({
             {/* MODAL 4: BATCH TIMEFRAME EXPORT DIALOG */}
             <AnimatePresence>
               {isBatchModalOpen && (
-                <div className="fixed inset-0 z-[10001] flex items-center justify-center p-3 bg-black/90 backdrop-blur-md font-mono text-slate-100 select-none">
+                <div className="fixed inset-0 z-[10001] flex items-center justify-center p-3 bg-black/90 backdrop-blur-md font-mono text-slate-100">
                   <motion.div
                     initial={{ opacity: 0, scale: 0.96 }}
                     animate={{ opacity: 1, scale: 1 }}

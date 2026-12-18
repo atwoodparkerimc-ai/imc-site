@@ -6,6 +6,7 @@ import {
   getHostLiveDataEnabled,
   setHostLiveDataEnabled,
 } from "@/lib/db/clientOperations";
+import LocationBroadcastPanel from "./LocationBroadcastPanel";
 
 interface AdminSettingsPanelProps {
   supabase: SupabaseClient;
@@ -133,6 +134,11 @@ export default function AdminSettingsPanel({
 
   return (
     <div className="space-y-4 sm:space-y-6 font-mono text-slate-100 select-none pb-12">
+      <LocationBroadcastPanel
+        supabase={supabase}
+        locations={locations}
+        defaultLocation={selectedLocation || "ALL"}
+      />
       {/* CARD 1: FAVORITE DEFAULT LOCATION */}
       <section className="border rounded-sm bg-[var(--color-brand-card)] border-[var(--color-brand-border)] p-4 sm:p-6 shadow-md">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--color-brand-border)] pb-4 mb-5">
