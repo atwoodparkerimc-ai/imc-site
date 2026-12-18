@@ -685,7 +685,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               </Link>
               <span className="text-slate-700">|</span>
               <Link 
-                href="/terms" 
+                href="/terms-of-service" 
                 className="py-2 px-1 text-slate-300 hover:text-white transition-colors whitespace-nowrap touch-manipulation"
               >
                 TERMS OF SERVICE

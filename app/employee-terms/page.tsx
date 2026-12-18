@@ -172,7 +172,7 @@ export default function EmployeeTermsPage() {
             </Link>
             <span className="text-slate-600">•</span>
             <Link 
-              href="/terms" 
+              href="/terms-of-service" 
               className="py-2 px-1 text-slate-400 hover:text-white active:text-white transition-colors touch-manipulation"
             >
               Terms of Service
